@@ -20,7 +20,6 @@ import {
   Search,
   Send,
   Settings as SettingsIcon,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -255,7 +254,6 @@ export default function AdminDashboard() {
 
   const [checkingSession, setCheckingSession] = useState(true);
   const [admin, setAdmin] = useState<AdminSessionInfo | null>(null);
-  const [currentAal, setCurrentAal] = useState<string>('aal1');
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -373,7 +371,6 @@ export default function AdminDashboard() {
           return;
         }
         setAdmin(data.admin);
-        setCurrentAal(data.aal || 'aal1');
       } catch {
         if (active) navigate('/admin', { replace: true });
       } finally {
@@ -576,8 +573,8 @@ export default function AdminDashboard() {
       else if (action === 'execute') {
         toast.success(
           res.authUserDeleted
-            ? 'User data and authentication account permanently deleted.'
-            : 'Database records deleted. Remove Supabase Auth user via Auth console if not using Service Role.'
+            ? 'User account and data deleted.'
+            : 'User records deleted.'
         );
       }
       setDeleteModalUser(null);
@@ -700,7 +697,6 @@ export default function AdminDashboard() {
       toast.success('Two-factor authentication verified and enabled.');
       setMfaEnrollment(null);
       setMfaVerifyCode('');
-      setCurrentAal('aal2');
       await loadSettings();
     } catch {
       toast.error('Could not verify TOTP factor');
@@ -825,12 +821,7 @@ export default function AdminDashboard() {
 
         <div className="pt-6 border-t border-sidebar-border space-y-3">
           <div className="px-3 py-2.5 rounded-2xl bg-card border border-border">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold truncate">{admin.fullName || 'Administrator'}</p>
-              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-                {currentAal === 'aal2' ? 'MFA' : 'admin'}
-              </span>
-            </div>
+            <p className="text-xs font-bold truncate">{admin.fullName || 'Administrator'}</p>
             <p className="text-xs text-muted-foreground truncate mt-0.5">{admin.email}</p>
           </div>
 
@@ -856,12 +847,7 @@ export default function AdminDashboard() {
         {activeTab === 'overview' && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold font-headline">Platform Overview</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Real-time operational snapshot across Sound Voyage users, sessions, and infrastructure.
-                </p>
-              </div>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">Platform Overview</h2>
               <button
                 type="button"
                 onClick={() => void loadOverview()}
@@ -1058,12 +1044,7 @@ export default function AdminDashboard() {
         {activeTab === 'users' && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold font-headline">User & Account Management</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Inspect role relationships, verify linking integrity, activate or deactivate access, and run safe deletions.
-                </p>
-              </div>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">User Management</h2>
               <button
                 type="button"
                 onClick={() => void loadUsers()}
@@ -1219,12 +1200,7 @@ export default function AdminDashboard() {
         {activeTab === 'activities' && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold font-headline">Progress & Activity Monitoring</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Operational activity tracking across Sound Voyage games. Clinical scoring details remain restricted to care providers.
-                </p>
-              </div>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">Progress & Activities</h2>
               <button
                 type="button"
                 onClick={() => void loadActivities()}
@@ -1396,12 +1372,7 @@ export default function AdminDashboard() {
         {activeTab === 'notifications' && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold font-headline">Notifications & Announcements</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Monitor Web Push subscription coverage, delivery metrics, and dispatch platform-wide announcements.
-                </p>
-              </div>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">Notifications & Announcements</h2>
               <button
                 type="button"
                 onClick={() => void loadNotifications()}
@@ -1592,12 +1563,7 @@ export default function AdminDashboard() {
         {activeTab === 'health' && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold font-headline">System Health & API Monitoring</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Live dependency checks, configuration status, and database-recorded operational signals.
-                </p>
-              </div>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">System Health</h2>
               <button
                 type="button"
                 onClick={() => void loadHealth()}
@@ -1610,21 +1576,19 @@ export default function AdminDashboard() {
             </div>
 
             {healthLoading && !healthData ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[1, 2, 3].map((i) => (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((i) => (
                   <Skeleton key={i} className="h-32 rounded-[2rem]" />
                 ))}
               </div>
             ) : healthData ? (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {[
-                    { label: 'Supabase Connectivity', ok: healthData.supabase === 'ok', detail: healthData.supabase === 'ok' ? 'Reachable' : 'Unreachable' },
-                    { label: 'Gemini AI Integration', ok: healthData.geminiConfigured, detail: healthData.geminiConfigured ? 'Configured' : 'Missing GEMINI_API_KEY' },
-                    { label: 'Azure Speech TTS', ok: healthData.ttsConfigured, detail: healthData.ttsConfigured ? 'Configured' : 'Missing Azure Speech keys' },
-                    { label: 'Web Push (VAPID)', ok: healthData.vapidConfigured, detail: healthData.vapidConfigured ? 'Configured' : 'Missing VAPID keys' },
-                    { label: 'Upstash Distributed Rate Limit', ok: healthData.upstashConfigured, detail: healthData.upstashConfigured ? 'Active' : 'Using Supabase RPC fallback' },
-                    { label: 'Admin Service Role Key', ok: healthData.serviceRoleConfigured, detail: healthData.serviceRoleConfigured ? 'Configured for Auth deletion' : 'Not configured' },
+                    { label: 'Supabase Database', ok: healthData.supabase === 'ok', detail: healthData.supabase === 'ok' ? 'Connected' : 'Unreachable' },
+                    { label: 'Gemini API', ok: healthData.geminiConfigured, detail: healthData.geminiConfigured ? 'Configured' : 'Not configured' },
+                    { label: 'Azure Speech TTS', ok: healthData.ttsConfigured, detail: healthData.ttsConfigured ? 'Configured' : 'Not configured' },
+                    { label: 'Web Push Service', ok: healthData.vapidConfigured, detail: healthData.vapidConfigured ? 'Configured' : 'Not configured' },
                   ].map((item) => (
                     <div key={item.label} className="bg-card border border-border rounded-[2rem] p-5">
                       <div className="flex items-center justify-between">
@@ -1641,11 +1605,11 @@ export default function AdminDashboard() {
                 {healthData.metrics && (
                   <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
                     <div className="bg-card border border-border rounded-[2rem] p-5">
-                      <p className="text-xs font-bold uppercase text-muted-foreground">Auth Failures (24h)</p>
+                      <p className="text-xs font-bold uppercase text-muted-foreground">Failed Sign-Ins (24h)</p>
                       <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.authFailures24h}</p>
                     </div>
                     <div className="bg-card border border-border rounded-[2rem] p-5">
-                      <p className="text-xs font-bold uppercase text-muted-foreground">Access Denials (24h)</p>
+                      <p className="text-xs font-bold uppercase text-muted-foreground">Denied Requests (24h)</p>
                       <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.accessDenials24h}</p>
                     </div>
                     <div className="bg-card border border-border rounded-[2rem] p-5">
@@ -1663,20 +1627,16 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
-                <div className="bg-card border border-border rounded-[2rem] p-6 space-y-3">
+                <div className="bg-card border border-border rounded-[2rem] p-6 space-y-2.5">
                   <h3 className="font-headline font-bold text-base flex items-center gap-2">
                     <Database className="w-4 h-4 text-primary" />
-                    Upstream Telemetry Availability
+                    External Service Logs
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    <strong>Gemini API Usage:</strong> {healthData.geminiUsageStatus}
+                    <strong>Gemini API:</strong> {healthData.geminiUsageStatus}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    <strong>Azure TTS Usage:</strong> {healthData.azureTtsUsageStatus}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    <strong>External Log Drain:</strong>{' '}
-                    {healthData.externalLogDrainConnected ? 'Connected' : 'Not connected (metrics above are queried strictly from Supabase telemetry tables)'}
+                    <strong>Azure Speech TTS:</strong> {healthData.azureTtsUsageStatus}
                   </p>
                 </div>
               </>
@@ -1688,12 +1648,7 @@ export default function AdminDashboard() {
         {activeTab === 'audit' && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold font-headline">Audit Logs</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Immutable, read-only trail of administrative operations and security events.
-                </p>
-              </div>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">Audit Logs</h2>
               <button
                 type="button"
                 onClick={() => void loadAuditLogs()}
@@ -1723,7 +1678,7 @@ export default function AdminDashboard() {
                     auditSource === 'security' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground'
                   }`}
                 >
-                  Security Events
+                  System Events
                 </button>
               </div>
 
@@ -1807,14 +1762,11 @@ export default function AdminDashboard() {
           </section>
         )}
 
-        {/* 7. SETTINGS & MFA */}
+        {/* 7. SETTINGS */}
         {activeTab === 'settings' && (
           <section className="space-y-6">
             <div>
-              <h2 className="text-2xl md:text-3xl font-bold font-headline">Platform Settings & Security</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Configure maintenance mode, global Web Push delivery, active games, and Two-Factor Authentication.
-              </p>
+              <h2 className="text-2xl md:text-3xl font-bold font-headline">Platform Settings</h2>
             </div>
 
             {settingsLoading || !settingsData ? (
@@ -1825,13 +1777,13 @@ export default function AdminDashboard() {
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <form onSubmit={handleSaveSettings} className="bg-card border border-border rounded-[2rem] p-6 space-y-5">
-                  <h3 className="font-headline font-bold text-lg">Global Operations Controls</h3>
+                  <h3 className="font-headline font-bold text-lg">Operations</h3>
 
                   <label className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-secondary/50 border border-border cursor-pointer">
                     <div>
                       <p className="font-bold text-sm">Maintenance Mode</p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Blocks game sessions, TTS, and Gemini AI requests with HTTP 503 and displays the notice below.
+                        Pause learning activities and display the maintenance notice below.
                       </p>
                     </div>
                     <input
@@ -1862,9 +1814,9 @@ export default function AdminDashboard() {
 
                   <label className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-secondary/50 border border-border cursor-pointer">
                     <div>
-                      <p className="font-bold text-sm">Web Push Notifications Enabled</p>
+                      <p className="font-bold text-sm">Web Push Notifications</p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Enforces global server-side dispatch for both announcements and notification endpoints.
+                        Enable or pause push notifications platform-wide.
                       </p>
                     </div>
                     <input
@@ -1907,9 +1859,9 @@ export default function AdminDashboard() {
 
                   <label className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-secondary/50 border border-border cursor-pointer">
                     <div>
-                      <p className="font-bold text-sm">Enforce Admin TOTP MFA</p>
+                      <p className="font-bold text-sm">Require Two-Factor Authentication</p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Requires `aal2` TOTP verification on Admin API calls once an authenticator factor is verified.
+                        Prompt for an authenticator code at sign-in when enrolled.
                       </p>
                     </div>
                     <input
@@ -1928,19 +1880,19 @@ export default function AdminDashboard() {
                     className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-sm hover:opacity-95 disabled:opacity-60"
                   >
                     {settingsSaving && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Save Platform Settings
+                    Save Settings
                   </button>
                 </form>
 
-                {/* MFA & Security Card */}
-                <div className="space-y-6">
+                {/* Authenticator Setup Card */}
+                <div>
                   <div className="bg-card border border-border rounded-[2rem] p-6 space-y-4">
                     <h3 className="font-headline font-bold text-lg flex items-center gap-2">
                       <KeyRound className="w-5 h-5 text-primary" />
-                      Administrator Two-Factor Auth (TOTP)
+                      Two-Factor Authentication
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      Current session assurance level: <strong className="uppercase">{currentAal}</strong>. Enroll an authenticator app (Google Authenticator, Authy, 1Password) to protect admin actions.
+                      Configure an authenticator app (Google Authenticator, Authy, or 1Password) for sign-in verification.
                     </p>
 
                     {mfaFactors.length > 0 && (
@@ -1951,7 +1903,7 @@ export default function AdminDashboard() {
                             className="flex items-center justify-between px-4 py-3 rounded-2xl bg-secondary/50 border border-border text-sm"
                           >
                             <div>
-                              <p className="font-semibold">{f.friendly_name || 'Authenticator TOTP'}</p>
+                              <p className="font-semibold">{f.friendly_name || 'Authenticator App'}</p>
                               <p className="text-xs text-muted-foreground capitalize">Status: {f.status}</p>
                             </div>
                             <button
@@ -1970,13 +1922,13 @@ export default function AdminDashboard() {
                     {mfaEnrollment ? (
                       <form onSubmit={handleVerifyMfaEnrollment} className="p-4 rounded-2xl bg-secondary/40 border border-border space-y-4">
                         <p className="text-xs font-semibold">
-                          Scan this QR code with your authenticator app, or enter the manual secret key:
+                          Scan this QR code with your authenticator app, or enter the setup key:
                         </p>
                         {mfaEnrollment.qrCode.startsWith('data:image/') && (
                           <div className="flex justify-center p-3 bg-white rounded-2xl w-fit mx-auto">
                             <img
                               src={mfaEnrollment.qrCode}
-                              alt="Administrator TOTP QR code"
+                              alt="Authenticator QR code"
                               className="w-40 h-40"
                             />
                           </div>
@@ -2018,25 +1970,10 @@ export default function AdminDashboard() {
                         onClick={() => void handleEnrollMfa()}
                         className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-secondary border border-border text-sm font-bold hover:bg-secondary/80 transition-colors"
                       >
-                        <ShieldAlert className="w-4 h-4 text-primary" />
-                        Set Up Authenticator TOTP
+                        <KeyRound className="w-4 h-4 text-primary" />
+                        Set Up Authenticator
                       </button>
                     )}
-                  </div>
-
-                  <div className="bg-card border border-border rounded-[2rem] p-6 space-y-3">
-                    <h3 className="font-headline font-bold text-base">Compliance & Audit Shortcut</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Every administrative state change, user deactivation, announcement, and settings update is written immutably to `admin_audit_logs`.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('audit')}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-secondary text-sm font-semibold hover:bg-secondary/80"
-                    >
-                      <ClipboardList className="w-4 h-4 text-primary" />
-                      Open Audit Log Viewer
-                    </button>
                   </div>
                 </div>
               </div>
@@ -2057,13 +1994,13 @@ export default function AdminDashboard() {
             </h3>
             <p className="text-sm text-muted-foreground">
               {statusModalUser.is_active
-                ? `Deactivating "${statusModalUser.name || statusModalUser.id}" immediately blocks their access via database RLS without deleting historical data.`
-                : `Reactivating "${statusModalUser.name || statusModalUser.id}" restores normal access to Sound Voyage.`}
+                ? `Deactivating "${statusModalUser.name || statusModalUser.id}" disables account access without deleting existing records.`
+                : `Reactivating "${statusModalUser.name || statusModalUser.id}" restores account access.`}
             </p>
             {statusModalUser.is_active && (
               <div>
                 <label htmlFor="deactivate-reason" className="block text-xs font-bold uppercase text-muted-foreground mb-1.5">
-                  Reason (optional, stored for audit)
+                  Reason (optional)
                 </label>
                 <input
                   id="deactivate-reason"
@@ -2107,7 +2044,7 @@ export default function AdminDashboard() {
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-headline font-bold text-xl">Safe Account Deletion</h3>
+                <h3 className="font-headline font-bold text-xl">Delete Account</h3>
                 <p className="text-xs text-muted-foreground mt-1">
                   Role: <strong className="capitalize">{deleteModalUser.role}</strong> · Target: <strong>{deleteModalUser.name || deleteModalUser.id}</strong>
                 </p>
@@ -2116,10 +2053,10 @@ export default function AdminDashboard() {
 
             <div className="p-3.5 rounded-2xl bg-secondary/60 border border-border text-xs space-y-1.5">
               <p>
-                Current status: <strong className="uppercase">{deleteModalUser.deletion_status}</strong>
+                Status: <strong className="uppercase">{deleteModalUser.deletion_status}</strong>
               </p>
               <p className="text-muted-foreground">
-                Deletion requires two-step verification (`request` → `approve` → typed ID confirmation) before deleting records.
+                Follow the steps below to permanently delete this account and its data.
               </p>
             </div>
 

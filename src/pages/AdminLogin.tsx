@@ -250,22 +250,22 @@ export default function AdminLogin() {
               Sound Voyage Administration
             </p>
             <h1 className="text-3xl font-bold font-headline tracking-tight text-foreground">
-              {mfaStep ? 'Two-Factor Verification' : forgotMode ? 'Reset Admin Password' : 'Administrator Sign In'}
+              {mfaStep ? 'Verification Code' : forgotMode ? 'Reset Password' : 'Admin Sign In'}
             </h1>
-            <p className="text-sm text-muted-foreground mt-2">
-              {mfaStep
-                ? 'Confirm your authenticator TOTP code to unlock the operations console.'
-                : forgotMode
-                  ? 'Receive a verified recovery link via Supabase Auth email.'
-                  : 'Authorized administrator access only. Public registration is disabled.'}
-            </p>
+            {(mfaStep || forgotMode) && (
+              <p className="text-sm text-muted-foreground mt-2">
+                {mfaStep
+                  ? 'Enter the 6-digit code from your authenticator app.'
+                  : 'Enter your email to receive a password reset link.'}
+              </p>
+            )}
           </div>
 
           {nonAdminNotice && !mfaStep && !forgotMode && (
             <div className="mb-5 p-4 rounded-2xl bg-secondary border border-border text-xs text-foreground flex items-start gap-3">
               <AlertCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
               <span>
-                Your current browser session belongs to a non-administrator role. Signing in below will switch to your administrator account.
+                Signed in with another account. Sign in below to switch to Admin.
               </span>
             </div>
           )}
@@ -454,9 +454,7 @@ export default function AdminLogin() {
         </div>
       </main>
 
-      <footer className="w-full max-w-5xl mx-auto text-center text-xs text-muted-foreground">
-        Protected by Supabase Auth, Role-Based Access Control, and Immutable Audit Logging.
-      </footer>
+      <div className="h-4" />
     </div>
   );
 }
