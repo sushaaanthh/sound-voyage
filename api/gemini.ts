@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { createClient } from '@supabase/supabase-js';
 
@@ -7,32 +8,128 @@ const genAI = new GoogleGenerativeAI(apiKey || '');
 const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
 const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
 const APP_ORIGIN = process.env.APP_ORIGIN || '';
+const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+
 const MAX_PROMPT_LENGTH = 2000;
-const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_SEC = 60;
 const RATE_LIMIT_MAX_REQUESTS = 30;
+const PREAUTH_IP_MAX_REQUESTS = 60;
+const AUTH_TIMEOUT_MS = 5000;
+const GEMINI_TIMEOUT_MS = 15000;
 
-const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+const ALLOWED_KEYS = new Set(['prompt']);
+const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+function checkMemoryRateLimit(key: string, maxRequests: number): { allowed: boolean; count: number; retryAfterSec: number } {
   const now = Date.now();
-  if (rateLimitStore.size > 500) {
-    for (const [entryKey, entry] of rateLimitStore.entries()) {
-      if (entry.resetAt <= now) rateLimitStore.delete(entryKey);
+  if (memoryRateLimitStore.size > 500) {
+    for (const [entryKey, entry] of memoryRateLimitStore.entries()) {
+      if (entry.resetAt <= now) memoryRateLimitStore.delete(entryKey);
     }
   }
 
-  const existing = rateLimitStore.get(key);
+  const existing = memoryRateLimitStore.get(key);
   if (!existing || existing.resetAt <= now) {
-    rateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return { allowed: true, retryAfterSec: 0 };
+    memoryRateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_SEC * 1000 });
+    return { allowed: true, count: 1, retryAfterSec: 0 };
   }
 
-  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+  if (existing.count >= maxRequests) {
+    return {
+      allowed: false,
+      count: existing.count,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+    };
   }
 
   existing.count += 1;
-  return { allowed: true, retryAfterSec: 0 };
+  return { allowed: true, count: existing.count, retryAfterSec: 0 };
+}
+
+async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
+  try {
+    const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
+    const resp = await fetch(`${baseUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['EXPIRE', key, RATE_LIMIT_WINDOW_SEC, 'NX'],
+        ['TTL', key],
+      ]),
+      signal: AbortSignal.timeout(2000),
+    });
+
+    if (!resp.ok) return null;
+    const results = await resp.json();
+    const count = Number(results?.[0]?.result ?? 0);
+    const ttl = Math.max(1, Number(results?.[2]?.result ?? RATE_LIMIT_WINDOW_SEC));
+    if (!Number.isFinite(count) || count <= 0) return null;
+
+    return {
+      allowed: count <= maxRequests,
+      count,
+      retryAfterSec: ttl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function checkSharedUserRateLimit(
+  userId: string,
+  token: string
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number }> {
+  const upstash = await checkUpstashRateLimit(`rl:gemini:user:${userId}`, RATE_LIMIT_MAX_REQUESTS);
+  if (upstash) return upstash;
+
+  try {
+    const client = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        headers: { Authorization: `Bearer ${token}` },
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
+      },
+    });
+    const { data, error } = await client.rpc('consume_api_rate_limit', {
+      p_endpoint: 'gemini',
+      p_max_requests: RATE_LIMIT_MAX_REQUESTS,
+      p_window_seconds: RATE_LIMIT_WINDOW_SEC,
+    });
+
+    if (!error && data && typeof data.allowed === 'boolean') {
+      return {
+        allowed: data.allowed,
+        count: Number(data.count ?? 0),
+        retryAfterSec: Number(data.retry_after_sec ?? RATE_LIMIT_WINDOW_SEC),
+      };
+    }
+
+    if (error) {
+      console.warn('[Gemini] Shared rate-limit RPC unavailable, using local fallback:', error.code || 'error');
+    }
+  } catch {
+    console.warn('[Gemini] Shared rate-limit check failed, using local fallback');
+  }
+
+  return checkMemoryRateLimit(`gemini:${userId}`, RATE_LIMIT_MAX_REQUESTS);
+}
+
+function getTrustedClientIp(req: any): string {
+  const vercelIp = req.headers?.['x-vercel-forwarded-for'];
+  if (typeof vercelIp === 'string' && vercelIp.trim()) {
+    return vercelIp.split(',')[0].trim();
+  }
+  const realIp = req.headers?.['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) {
+    return realIp.trim();
+  }
+  return 'unknown';
 }
 
 function resolveCorsOrigin(req: any): { allowed: boolean; originHeader: string | null } {
@@ -73,6 +170,9 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
     }
     const client = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
+      },
     });
     const { data: { user }, error } = await client.auth.getUser(token);
     if (error || !user) return { authenticated: false };
@@ -82,13 +182,25 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
   }
 }
 
+function sanitizeControlChars(input: string): string {
+  return input.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+}
+
 export default async function handler(req: any, res: any) {
-  const cors = resolveCorsOrigin(req);
+  const requestId = crypto.randomUUID().slice(0, 8);
+  const startedAt = Date.now();
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
   res.setHeader('Vary', 'Origin');
+
+  const cors = resolveCorsOrigin(req);
   if (cors.originHeader) {
     res.setHeader('Access-Control-Allow-Origin', cors.originHeader);
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '86400');
   }
 
   if (!cors.allowed) {
@@ -104,6 +216,13 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const clientIp = getTrustedClientIp(req);
+  const preAuthLimit = checkMemoryRateLimit(`preauth:gemini:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
+  if (!preAuthLimit.allowed) {
+    res.setHeader('Retry-After', String(preAuthLimit.retryAfterSec));
+    return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+  }
+
   const authHeader = req.headers?.authorization;
   if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authentication required' });
@@ -115,19 +234,36 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  const limit = checkRateLimit(`gemini:${authResult.userId}`);
+  const limit = await checkSharedUserRateLimit(authResult.userId, token);
+  res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
+  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+  }
+
+  const contentTypeHeader = req.headers?.['content-type'];
+  if (typeof contentTypeHeader === 'string' && !contentTypeHeader.toLowerCase().includes('application/json')) {
+    return res.status(415).json({ error: 'Content-Type must be application/json' });
   }
 
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ error: 'Invalid request body' });
   }
 
-  const { prompt } = req.body;
+  for (const key of Object.keys(req.body)) {
+    if (!ALLOWED_KEYS.has(key)) {
+      return res.status(400).json({ error: 'Unexpected parameter in request body' });
+    }
+  }
 
-  if (!prompt || typeof prompt !== 'string' || prompt.trim().length === 0) {
+  const rawPrompt = req.body.prompt;
+  if (typeof rawPrompt !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid prompt in request body' });
+  }
+
+  const prompt = sanitizeControlChars(rawPrompt).trim();
+  if (prompt.length === 0) {
     return res.status(400).json({ error: 'Missing or invalid prompt in request body' });
   }
 
@@ -136,18 +272,28 @@ export default async function handler(req: any, res: any) {
   }
 
   if (!apiKey) {
-    return res.status(500).json({ error: 'Gemini API key is not configured on the server' });
+    return res.status(500).json({ error: 'AI service is not configured on the server' });
   }
 
   try {
     const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-    const result = await model.generateContent(prompt);
+    // Single upstream call with strict timeout (no automatic retries to prevent duplicate billing)
+    const result = await Promise.race([
+      model.generateContent(prompt, { timeout: GEMINI_TIMEOUT_MS }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(Object.assign(new Error('Upstream timeout'), { name: 'TimeoutError' })), GEMINI_TIMEOUT_MS + 500)
+      ),
+    ]);
     const text = result.response.text();
-    res.setHeader('Cache-Control', 'no-store');
+    console.info(`[Gemini] id=${requestId} status=200 durationMs=${Date.now() - startedAt}`);
     return res.status(200).json({ text });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[Gemini] API execution failed:', message);
-    return res.status(500).json({ error: 'Failed to generate content from AI' });
+    const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const status = isTimeout ? 504 : 502;
+    const message = error instanceof Error ? error.name : 'UnknownError';
+    console.error(`[Gemini] id=${requestId} status=${status} durationMs=${Date.now() - startedAt} err=${message}`);
+    return res.status(status).json({
+      error: isTimeout ? 'AI service timed out' : 'Failed to generate content from AI',
+    });
   }
 }

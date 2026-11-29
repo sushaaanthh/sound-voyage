@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { X, User, Upload, Trash2, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { isSafeAvatarUrl } from '@/lib/security';
 import { toast } from 'sonner';
 
 interface ProfileModalProps {
@@ -116,10 +117,14 @@ export default function ProfileModal({
         throw new Error('Storage upload failed: ' + uploadError.message);
       }
 
-      // 2. Retrieve public URL
+      // 2. Retrieve and validate public URL
       const { data: { publicUrl } } = supabase.storage
         .from('avatars')
         .getPublicUrl(filePath);
+
+      if (!isSafeAvatarUrl(publicUrl)) {
+        throw new Error('Invalid avatar URL returned by storage.');
+      }
 
       // 3. Update the respective database table
       const tableName = role === 'progressor' ? 'progressors' : 'practitioners';
@@ -234,10 +239,10 @@ export default function ProfileModal({
               </div>
             ) : null}
 
-            {userData?.avatar_url ? (
+            {isSafeAvatarUrl(userData?.avatar_url) ? (
               <img
-                src={userData.avatar_url}
-                alt={userData.name}
+                src={userData!.avatar_url!}
+                alt={userData!.name}
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
             ) : (

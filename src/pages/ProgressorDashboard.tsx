@@ -4,7 +4,7 @@ import { LogOut, Lock, Target, Map as MapIcon, Route, Shuffle, PackageSearch, Lu
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage } from '@/lib/security';
+import { clearVoyageSessionStorage, isSafeAvatarUrl, isValidGameId } from '@/lib/security';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -351,7 +351,9 @@ export default function ProgressorDashboard() {
     }
     setNotifications(prev => prev.map(n => n.key === notif.key ? { ...n, read: true } : n));
     setShowNotifications(false);
-    navigate(`/game/${notif.gameId}/${notif.levelNum}`);
+    if (isValidGameId(notif.gameId) && Number.isInteger(notif.levelNum) && notif.levelNum >= 1 && notif.levelNum <= 20) {
+      navigate(`/game/${notif.gameId}/${notif.levelNum}`);
+    }
   };
 
   if (isVerifying) {
@@ -374,9 +376,9 @@ export default function ProgressorDashboard() {
               className="w-10 h-10 sm:w-12 sm:h-12 rounded-full border border-border overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary hover:scale-105 active:scale-95 transition-all flex-shrink-0 cursor-pointer"
               aria-label="Open profile modal"
             >
-              {userData?.avatar_url ? (
+              {isSafeAvatarUrl(userData?.avatar_url) ? (
                 <img
-                  src={userData.avatar_url}
+                  src={userData!.avatar_url!}
                   alt="Profile"
                   className="w-full h-full object-cover"
                 />

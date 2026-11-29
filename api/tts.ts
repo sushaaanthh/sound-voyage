@@ -1,34 +1,132 @@
+import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
 const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
 const APP_ORIGIN = process.env.APP_ORIGIN || '';
+const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+
 const MAX_TEXT_LENGTH = 1000;
-const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_SEC = 60;
 const RATE_LIMIT_MAX_REQUESTS = 120;
+const PREAUTH_IP_MAX_REQUESTS = 180;
+const AUTH_TIMEOUT_MS = 5000;
+const AZURE_TIMEOUT_MS = 10000;
 
-const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+const ALLOWED_KEYS = new Set(['text', 'isPhoneme', 'contentType']);
+const ALLOWED_CONTENT_TYPES = new Set(['question', 'word', 'phoneme']);
+const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+function checkMemoryRateLimit(key: string, maxRequests: number): { allowed: boolean; count: number; retryAfterSec: number } {
   const now = Date.now();
-  if (rateLimitStore.size > 500) {
-    for (const [entryKey, entry] of rateLimitStore.entries()) {
-      if (entry.resetAt <= now) rateLimitStore.delete(entryKey);
+  if (memoryRateLimitStore.size > 500) {
+    for (const [entryKey, entry] of memoryRateLimitStore.entries()) {
+      if (entry.resetAt <= now) memoryRateLimitStore.delete(entryKey);
     }
   }
 
-  const existing = rateLimitStore.get(key);
+  const existing = memoryRateLimitStore.get(key);
   if (!existing || existing.resetAt <= now) {
-    rateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return { allowed: true, retryAfterSec: 0 };
+    memoryRateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_SEC * 1000 });
+    return { allowed: true, count: 1, retryAfterSec: 0 };
   }
 
-  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+  if (existing.count >= maxRequests) {
+    return {
+      allowed: false,
+      count: existing.count,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+    };
   }
 
   existing.count += 1;
-  return { allowed: true, retryAfterSec: 0 };
+  return { allowed: true, count: existing.count, retryAfterSec: 0 };
+}
+
+async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
+  try {
+    const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
+    const resp = await fetch(`${baseUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['EXPIRE', key, RATE_LIMIT_WINDOW_SEC, 'NX'],
+        ['TTL', key],
+      ]),
+      signal: AbortSignal.timeout(2000),
+    });
+
+    if (!resp.ok) return null;
+    const results = await resp.json();
+    const count = Number(results?.[0]?.result ?? 0);
+    const ttl = Math.max(1, Number(results?.[2]?.result ?? RATE_LIMIT_WINDOW_SEC));
+    if (!Number.isFinite(count) || count <= 0) return null;
+
+    return {
+      allowed: count <= maxRequests,
+      count,
+      retryAfterSec: ttl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function checkSharedUserRateLimit(
+  userId: string,
+  token: string
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number }> {
+  const upstash = await checkUpstashRateLimit(`rl:tts:user:${userId}`, RATE_LIMIT_MAX_REQUESTS);
+  if (upstash) return upstash;
+
+  try {
+    const client = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        headers: { Authorization: `Bearer ${token}` },
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
+      },
+    });
+    const { data, error } = await client.rpc('consume_api_rate_limit', {
+      p_endpoint: 'tts',
+      p_max_requests: RATE_LIMIT_MAX_REQUESTS,
+      p_window_seconds: RATE_LIMIT_WINDOW_SEC,
+    });
+
+    if (!error && data && typeof data.allowed === 'boolean') {
+      return {
+        allowed: data.allowed,
+        count: Number(data.count ?? 0),
+        retryAfterSec: Number(data.retry_after_sec ?? RATE_LIMIT_WINDOW_SEC),
+      };
+    }
+
+    if (error) {
+      console.warn('[TTS] Shared rate-limit RPC unavailable, using local fallback:', error.code || 'error');
+    }
+  } catch {
+    console.warn('[TTS] Shared rate-limit check failed, using local fallback');
+  }
+
+  return checkMemoryRateLimit(`tts:${userId}`, RATE_LIMIT_MAX_REQUESTS);
+}
+
+function getTrustedClientIp(req: any): string {
+  const vercelIp = req.headers?.['x-vercel-forwarded-for'];
+  if (typeof vercelIp === 'string' && vercelIp.trim()) {
+    return vercelIp.split(',')[0].trim();
+  }
+  const realIp = req.headers?.['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) {
+    return realIp.trim();
+  }
+  return 'unknown';
 }
 
 function resolveCorsOrigin(req: any): { allowed: boolean; originHeader: string | null } {
@@ -70,6 +168,10 @@ function escapeXml(unsafe: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function sanitizeControlChars(input: string): string {
+  return input.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+}
+
 function isValidPhoneme(text: string): boolean {
   return /^[\s\/a-zA-Z0-9ˌˈːáéíóúàèìòùâêîôûäëïöüãõñçÇ-]+$/.test(text);
 }
@@ -82,6 +184,9 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
     }
     const client = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
+      },
     });
     const { data: { user }, error } = await client.auth.getUser(token);
     if (error || !user) return { authenticated: false };
@@ -103,9 +208,11 @@ const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   'u': 'uh',
 };
 
-function formatSSMLBody(text: string, isPhoneme: boolean): string {
+export function formatSSMLBody(text: string, isPhoneme: boolean): string {
+  const cleanText = sanitizeControlChars(text);
+
   if (isPhoneme) {
-    const clean = text.replace(/^\/+|\/+$/g, '').toLowerCase();
+    const clean = cleanText.replace(/^\/+|\/+$/g, '').toLowerCase();
     if (MULTI_OR_VOWEL_PHONEMES[clean]) {
       return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${escapeXml(clean)}</sub>`;
     }
@@ -114,9 +221,9 @@ function formatSSMLBody(text: string, isPhoneme: boolean): string {
   }
 
   // Strictly allow only safe <break time="...ms"/> and <sub alias="...">...</sub> tags with XML-escaped content
-  if (/<(break|sub)\b/i.test(text)) {
+  if (/<(break|sub)\b/i.test(cleanText)) {
     const tagRegex = /(<break\s+time="\d{1,4}ms"\s*\/>|<sub\s+alias="[a-zA-Z0-9\s'-]{1,32}">[^<>]*<\/sub>)/gi;
-    const parts = text.split(tagRegex);
+    const parts = cleanText.split(tagRegex);
     return parts.map((part) => {
       const breakMatch = /^<break\s+time="(\d{1,4}ms)"\s*\/>$/i.exec(part);
       if (breakMatch) {
@@ -130,16 +237,45 @@ function formatSSMLBody(text: string, isPhoneme: boolean): string {
     }).join('');
   }
 
-  return escapeXml(text);
+  return escapeXml(cleanText);
+}
+
+async function fetchAzureAudioWithTimeout(endpoint: string, key: string, ssml: string): Promise<Response> {
+  const sendRequest = () =>
+    fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Ocp-Apim-Subscription-Key': key,
+        'Content-Type': 'application/ssml+xml',
+        'X-Microsoft-OutputFormat': 'audio-16khz-128kbitrate-mono-mp3',
+        'User-Agent': 'SoundVoyageApp',
+      },
+      body: ssml,
+      signal: AbortSignal.timeout(AZURE_TIMEOUT_MS),
+    });
+
+  const first = await sendRequest();
+  // Retry once with brief jittered backoff only on transient 502/503 server errors
+  if (first.status === 502 || first.status === 503) {
+    await new Promise((resolve) => setTimeout(resolve, 250 + Math.floor(Math.random() * 150)));
+    return sendRequest();
+  }
+  return first;
 }
 
 export default async function handler(req: any, res: any) {
-  const cors = resolveCorsOrigin(req);
+  const requestId = crypto.randomUUID().slice(0, 8);
+  const startedAt = Date.now();
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Vary', 'Origin');
+
+  const cors = resolveCorsOrigin(req);
   if (cors.originHeader) {
     res.setHeader('Access-Control-Allow-Origin', cors.originHeader);
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '86400');
   }
 
   if (!cors.allowed) {
@@ -155,6 +291,13 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const clientIp = getTrustedClientIp(req);
+  const preAuthLimit = checkMemoryRateLimit(`preauth:tts:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
+  if (!preAuthLimit.allowed) {
+    res.setHeader('Retry-After', String(preAuthLimit.retryAfterSec));
+    return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+  }
+
   const authHeader = req.headers?.authorization;
   if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authentication required' });
@@ -166,25 +309,47 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  const limit = checkRateLimit(`tts:${authResult.userId}`);
+  const limit = await checkSharedUserRateLimit(authResult.userId, token);
+  res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
+  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+  }
+
+  const contentTypeHeader = req.headers?.['content-type'];
+  if (typeof contentTypeHeader === 'string' && !contentTypeHeader.toLowerCase().includes('application/json')) {
+    return res.status(415).json({ error: 'Content-Type must be application/json' });
   }
 
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     return res.status(400).json({ error: 'Invalid request body' });
   }
 
-  const { text, isPhoneme, contentType } = req.body;
+  for (const key of Object.keys(req.body)) {
+    if (!ALLOWED_KEYS.has(key)) {
+      return res.status(400).json({ error: 'Unexpected parameter in request body' });
+    }
+  }
+
+  const { text: rawText, isPhoneme, contentType } = req.body;
   const region = process.env.AZURE_SPEECH_REGION;
   const key = process.env.AZURE_SPEECH_KEY;
 
-  if (!text || typeof text !== 'string' || text.length > MAX_TEXT_LENGTH || text.trim().length === 0) {
+  if (typeof rawText !== 'string') {
     return res.status(400).json({ error: 'Missing or invalid text in request body' });
   }
 
-  if (contentType !== undefined && contentType !== 'question' && contentType !== 'word' && contentType !== 'phoneme') {
+  const text = sanitizeControlChars(rawText);
+  if (text.length > MAX_TEXT_LENGTH || text.trim().length === 0) {
+    return res.status(400).json({ error: 'Missing or invalid text in request body' });
+  }
+
+  if (isPhoneme !== undefined && typeof isPhoneme !== 'boolean') {
+    return res.status(400).json({ error: 'Invalid isPhoneme flag in request body' });
+  }
+
+  if (contentType !== undefined && (typeof contentType !== 'string' || !ALLOWED_CONTENT_TYPES.has(contentType))) {
     return res.status(400).json({ error: 'Invalid contentType in request body' });
   }
 
@@ -217,19 +382,10 @@ export default async function handler(req: any, res: any) {
   </speak>`;
 
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Ocp-Apim-Subscription-Key': key,
-        'Content-Type': 'application/ssml+xml',
-        'X-Microsoft-OutputFormat': 'audio-16khz-128kbitrate-mono-mp3',
-        'User-Agent': 'SoundVoyageApp'
-      },
-      body: ssml
-    });
+    const response = await fetchAzureAudioWithTimeout(endpoint, key, ssml);
 
     if (!response.ok) {
-      console.error('[TTS] Azure TTS error status:', response.status);
+      console.error(`[TTS] id=${requestId} status=502 upstreamStatus=${response.status} durationMs=${Date.now() - startedAt}`);
       return res.status(502).json({ error: 'Audio generation failed' });
     }
 
@@ -238,10 +394,15 @@ export default async function handler(req: any, res: any) {
 
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.send(buffer);
+    console.info(`[TTS] id=${requestId} status=200 durationMs=${Date.now() - startedAt}`);
+    return res.send(buffer);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[TTS] Azure TTS execution failed:', message);
-    res.status(500).json({ error: 'Audio generation failed' });
+    const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const status = isTimeout ? 504 : 502;
+    const errName = error instanceof Error ? error.name : 'UnknownError';
+    console.error(`[TTS] id=${requestId} status=${status} durationMs=${Date.now() - startedAt} err=${errName}`);
+    return res.status(status).json({
+      error: isTimeout ? 'Audio service timed out' : 'Audio generation failed',
+    });
   }
 }

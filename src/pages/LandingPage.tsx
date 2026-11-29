@@ -135,18 +135,42 @@ export default function LandingPage() {
     if (isAuthSubmitting) return;
 
     const now = Date.now();
-    if (failedLoginRef.current.lockedUntil > now) {
-      const waitSeconds = Math.ceil((failedLoginRef.current.lockedUntil - now) / 1000);
+    let storedLockUntil = 0;
+    try {
+      storedLockUntil = Number(sessionStorage.getItem('voyage_auth_cooldown') || '0');
+    } catch {
+      storedLockUntil = 0;
+    }
+    const effectiveLockUntil = Math.max(failedLoginRef.current.lockedUntil, storedLockUntil);
+    if (effectiveLockUntil > now) {
+      const waitSeconds = Math.ceil((effectiveLockUntil - now) / 1000);
       toast.error(`Too many login attempts. Please wait ${waitSeconds} seconds and try again.`);
       return;
     }
 
     const recordFailedAttempt = () => {
       const nextCount = failedLoginRef.current.count + 1;
+      const lockedUntil = nextCount >= 5 ? Date.now() + 30_000 : 0;
       failedLoginRef.current = {
         count: nextCount,
-        lockedUntil: nextCount >= 5 ? Date.now() + 30_000 : 0,
+        lockedUntil,
       };
+      if (lockedUntil > 0) {
+        try {
+          sessionStorage.setItem('voyage_auth_cooldown', String(lockedUntil));
+        } catch {
+          // Ignore storage restrictions
+        }
+      }
+    };
+
+    const clearFailedAttempts = () => {
+      failedLoginRef.current = { count: 0, lockedUntil: 0 };
+      try {
+        sessionStorage.removeItem('voyage_auth_cooldown');
+      } catch {
+        // Ignore storage restrictions
+      }
     };
 
     setIsAuthSubmitting(true);
@@ -184,7 +208,7 @@ export default function LandingPage() {
             return;
           }
 
-          failedLoginRef.current = { count: 0, lockedUntil: 0 };
+          clearFailedAttempts();
           toast.success('Successfully logged in as Practitioner');
           navigate('/practitioner');
         } else {
@@ -203,7 +227,7 @@ export default function LandingPage() {
             return;
           }
 
-          failedLoginRef.current = { count: 0, lockedUntil: 0 };
+          clearFailedAttempts();
           toast.success('Successfully logged in as Parent');
           navigate('/parent');
         }
@@ -243,7 +267,7 @@ export default function LandingPage() {
           return;
         }
 
-        failedLoginRef.current = { count: 0, lockedUntil: 0 };
+        clearFailedAttempts();
         updateSession(
           progressorProfile.id,
           progressorProfile.name || '',

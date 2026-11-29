@@ -48,6 +48,20 @@ export function isValidGameId(gameId: string): boolean {
   return (ALLOWED_GAME_IDS as readonly string[]).includes(gameId);
 }
 
+export function isSafeAvatarUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function isLevelUnlockedForProgressor(
   gameId: string,
   levelNum: number,

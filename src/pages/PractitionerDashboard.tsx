@@ -4,7 +4,7 @@ import { Search, Plus, X, Trash2, History, ShieldAlert, TrendingUp, LogOut, User
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage, generateSecureProgressorId, isValidEmail } from '@/lib/security';
+import { clearVoyageSessionStorage, generateSecureProgressorId, isSafeAvatarUrl, isValidEmail } from '@/lib/security';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -593,9 +593,9 @@ export default function PractitionerDashboard() {
             className="w-10 h-10 md:w-12 md:h-12 rounded-full border border-border overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary hover:scale-105 active:scale-95 transition-all flex-shrink-0 cursor-pointer"
             aria-label="Open profile modal"
           >
-            {userData?.avatar_url ? (
+            {isSafeAvatarUrl(userData?.avatar_url) ? (
               <img
-                src={userData.avatar_url}
+                src={userData!.avatar_url!}
                 alt="Profile"
                 className="w-full h-full object-cover"
               />

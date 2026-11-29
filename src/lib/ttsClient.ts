@@ -1,6 +1,18 @@
 const PROXY_URL = import.meta.env.VITE_TTS_PROXY_URL;
+const MAX_AUDIO_CACHE_ENTRIES = 150;
+const CLIENT_TTS_TIMEOUT_MS = 12000;
 
 const activeAudioInstances = new Map<string, HTMLAudioElement>();
+const audioBlobCache = new Map<string, Blob>();
+const inFlightAudioRequests = new Map<string, Promise<Blob>>();
+
+class NonRetryableTTSError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function retainAudioInstance(id: string, audio: HTMLAudioElement, url: string) {
   activeAudioInstances.set(id, audio);
@@ -12,6 +24,27 @@ function retainAudioInstance(id: string, audio: HTMLAudioElement, url: string) {
     URL.revokeObjectURL(url);
     activeAudioInstances.delete(id);
   };
+}
+
+function setCachedBlob(cacheKey: string, blob: Blob) {
+  if (audioBlobCache.has(cacheKey)) {
+    audioBlobCache.delete(cacheKey);
+  } else if (audioBlobCache.size >= MAX_AUDIO_CACHE_ENTRIES) {
+    const oldestKey = audioBlobCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      audioBlobCache.delete(oldestKey);
+    }
+  }
+  audioBlobCache.set(cacheKey, blob);
+}
+
+export function clearTTSAudioCache(): void {
+  audioBlobCache.clear();
+  inFlightAudioRequests.clear();
+  for (const [id, audio] of activeAudioInstances.entries()) {
+    audio.pause();
+    activeAudioInstances.delete(id);
+  }
 }
 
 export type TTSMode = 'serverless' | 'proxy' | 'unconfigured';
@@ -32,39 +65,71 @@ export function validateTTSEnv(): { mode: TTSMode } {
 export async function fetchTTSAudio(text: string, isPhoneme: boolean = false, contentType?: string): Promise<string | null> {
   if (!text?.trim()) return null;
 
-  const errors: string[] = [];
+  const cacheKey = `${Boolean(isPhoneme)}|${contentType || ''}|${text.trim()}`;
+  const cachedBlob = audioBlobCache.get(cacheKey);
+  if (cachedBlob) {
+    // Refresh LRU order
+    audioBlobCache.delete(cacheKey);
+    audioBlobCache.set(cacheKey, cachedBlob);
+    return URL.createObjectURL(cachedBlob);
+  }
+
+  const existingRequest = inFlightAudioRequests.get(cacheKey);
+  if (existingRequest) {
+    try {
+      const sharedBlob = await existingRequest;
+      return URL.createObjectURL(sharedBlob);
+    } catch {
+      return null;
+    }
+  }
+
+  const fetchPromise = (async (): Promise<Blob> => {
+    const errors: string[] = [];
+
+    try {
+      const serverlessBlob = await fetchViaServerless(text, isPhoneme, contentType);
+      setCachedBlob(cacheKey, serverlessBlob);
+      return serverlessBlob;
+    } catch (error) {
+      if (error instanceof NonRetryableTTSError) {
+        throw error;
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn('[TTS] Serverless route failed:', msg);
+      errors.push(`serverless: ${msg}`);
+    }
+
+    if (PROXY_URL) {
+      try {
+        const proxyBlob = await fetchViaProxy(text, isPhoneme, contentType);
+        setCachedBlob(cacheKey, proxyBlob);
+        return proxyBlob;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.warn('[TTS] Proxy route failed:', msg);
+        errors.push(`proxy: ${msg}`);
+      }
+    }
+
+    throw new Error(errors.join('; ') || 'TTS request failed');
+  })();
+
+  inFlightAudioRequests.set(cacheKey, fetchPromise);
 
   try {
-    const serverlessUrl = await fetchViaServerless(text, isPhoneme, contentType);
-    if (serverlessUrl) {
-      console.info('[TTS] Serverless route succeeded');
-      return serverlessUrl;
-    }
+    const blob = await fetchPromise;
+    return URL.createObjectURL(blob);
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    console.warn('[TTS] Serverless route failed, falling back:', msg);
-    errors.push(`serverless: ${msg}`);
+    const msg = error instanceof Error ? error.message : 'TTS failed';
+    console.error('[TTS] Audio retrieval failed:', msg);
+    return null;
+  } finally {
+    inFlightAudioRequests.delete(cacheKey);
   }
-
-  if (PROXY_URL) {
-    try {
-      const proxyUrl = await fetchViaProxy(text, isPhoneme, contentType);
-      if (proxyUrl) {
-        console.info('[TTS] Proxy route succeeded');
-        return proxyUrl;
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn('[TTS] Proxy route failed:', msg);
-      errors.push(`proxy: ${msg}`);
-    }
-  }
-
-  console.error('[TTS] All routes failed for text:', text, 'Errors:', errors);
-  return null;
 }
 
-async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?: string): Promise<string> {
+async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?: string): Promise<Blob> {
   const { supabase } = await import('./supabase');
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -77,23 +142,28 @@ async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?
     method: 'POST',
     headers,
     body: JSON.stringify({ text, isPhoneme, contentType }),
+    signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+      ? AbortSignal.timeout(CLIENT_TTS_TIMEOUT_MS)
+      : undefined,
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Serverless TTS failed: ${response.status} ${errorText}`);
+    const errMsg = `Serverless TTS failed with status ${response.status}`;
+    if (response.status >= 400 && response.status < 500) {
+      throw new NonRetryableTTSError(response.status, errMsg);
+    }
+    throw new Error(errMsg);
   }
 
   const blob = await response.blob();
   if (!blob.type.startsWith('audio/')) {
-    const text = await blob.text();
-    throw new Error(`Serverless TTS returned non-audio response: ${text}`);
+    throw new Error('Serverless TTS returned non-audio response');
   }
 
-  return URL.createObjectURL(blob);
+  return blob;
 }
 
-async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: string): Promise<string> {
+async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: string): Promise<Blob> {
   const proxyUrl = import.meta.env.VITE_TTS_PROXY_URL!;
   const { supabase } = await import('./supabase');
   const { data: { session } } = await supabase.auth.getSession();
@@ -107,6 +177,9 @@ async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: str
     method: 'POST',
     headers,
     body: JSON.stringify({ text, isPhoneme, contentType }),
+    signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+      ? AbortSignal.timeout(CLIENT_TTS_TIMEOUT_MS)
+      : undefined,
   });
 
   if (!response.ok) {
@@ -114,7 +187,10 @@ async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: str
   }
 
   const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  if (!blob.type.startsWith('audio/')) {
+    throw new Error('TTS proxy returned non-audio response');
+  }
+  return blob;
 }
 
 export async function playTTSAudio(text: string, isPhoneme: boolean = false, contentType?: string): Promise<void> {

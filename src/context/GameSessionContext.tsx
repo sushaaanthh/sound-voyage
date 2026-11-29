@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import { clearTTSAudioCache } from '@/lib/ttsClient';
 
 interface GameSessionContextType {
   progressorId: string | null;
@@ -86,6 +87,7 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setAssignedLevels([]);
     setEarnedBadges([]);
     clearVoyageSessionStorage();
+    clearTTSAudioCache();
   }, []);
 
   useEffect(() => {
