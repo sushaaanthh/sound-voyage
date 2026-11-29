@@ -1,7 +1,12 @@
-import React, { useState, useRef } from 'react';
-import { X, User, Upload, Trash2, Loader2 } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { X, User, Upload, Trash2, Loader2, Bell, BellOff } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { isSafeAvatarUrl } from '@/lib/security';
+import {
+  getPushStatus,
+  enablePushNotifications,
+  disablePushNotifications,
+} from '@/lib/pushNotifications';
 import { toast } from 'sonner';
 
 interface ProfileModalProps {
@@ -36,7 +41,50 @@ export default function ProfileModal({
 }: ProfileModalProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [pushState, setPushState] = useState<{
+    supported: boolean;
+    permission: NotificationPermission | 'unsupported';
+    subscribed: boolean;
+  }>({ supported: false, permission: 'unsupported', subscribed: false });
+  const [isUpdatingPush, setIsUpdatingPush] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    getPushStatus().then((status) => {
+      if (active) setPushState(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const handleTogglePush = async () => {
+    if (isUpdatingPush) return;
+    setIsUpdatingPush(true);
+    try {
+      if (pushState.subscribed) {
+        await disablePushNotifications();
+        toast.success('Device notifications disabled.');
+      } else {
+        const res = await enablePushNotifications();
+        if (res.ok) {
+          toast.success('Device notifications enabled.');
+        } else if (res.status === 'denied') {
+          toast.error('Notification permission was denied in your browser settings.');
+        } else if (res.status === 'unconfigured') {
+          toast.error('Push notifications are not configured on the server yet.');
+        } else {
+          toast.error('Unable to enable device notifications.');
+        }
+      }
+      const next = await getPushStatus();
+      setPushState(next);
+    } finally {
+      setIsUpdatingPush(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -331,6 +379,45 @@ export default function ProfileModal({
                   </p>
                 </div>
               </>
+            )}
+
+            {pushState.supported && (
+              <div className="pt-3 border-t border-border/40 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-xs uppercase font-extrabold tracking-wider text-muted-foreground block">
+                    Notifications
+                  </span>
+                  <p className="text-xs text-muted-foreground">
+                    {pushState.permission === 'denied'
+                      ? 'Blocked in browser'
+                      : pushState.subscribed
+                        ? 'Enabled on this device'
+                        : 'Receive updates when closed'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleTogglePush}
+                  disabled={isUpdatingPush || pushState.permission === 'denied'}
+                  className={`flex items-center gap-1.5 px-4 py-2 rounded-[1rem] text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    pushState.subscribed
+                      ? 'bg-secondary text-foreground border border-border hover:bg-muted'
+                      : 'bg-primary text-primary-foreground hover:bg-primary/90'
+                  }`}
+                >
+                  {pushState.subscribed ? (
+                    <>
+                      <BellOff className="w-3.5 h-3.5" />
+                      Disable
+                    </>
+                  ) : (
+                    <>
+                      <Bell className="w-3.5 h-3.5" />
+                      Enable
+                    </>
+                  )}
+                </button>
+              </div>
             )}
           </div>
         </div>

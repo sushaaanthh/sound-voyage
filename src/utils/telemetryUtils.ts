@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 import { reportRuntimeError } from '@/lib/monitoring';
+import { triggerPushNotification } from '@/lib/pushNotifications';
 
 export interface GameSessionParams {
   progressorId: string;
@@ -78,6 +79,10 @@ export async function submitGameSession(params: GameSessionParams) {
       console.error('Failed to save game session telemetry:', insertError.message);
       reportRuntimeError('telemetryUtils.insertGameSession', insertError, 'db_error');
       return { success: false, error: insertError };
+    }
+
+    if (clampedAccuracy >= 60) {
+      void triggerPushNotification('progress_update', { progressorId: params.progressorId });
     }
 
     if (clampedAccuracy > 70) {

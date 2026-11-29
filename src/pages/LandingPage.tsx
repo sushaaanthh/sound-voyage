@@ -632,27 +632,50 @@ export default function LandingPage() {
 
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetEmail.trim()) {
-      toast.error('Email Address is required.');
+    const trimmedEmail = resetEmail.trim();
+    if (!trimmedEmail || !isValidEmail(trimmedEmail)) {
+      toast.error('Please enter a valid email address.');
       return;
     }
 
+    // Never send recovery emails to non-deliverable student proxy domains; return a generic response to prevent enumeration
+    if (trimmedEmail.toLowerCase().endsWith('@student.soundvoyage.local')) {
+      toast.success('If an account exists, a reset link has been sent to your email.');
+      setResetEmail('');
+      setShowResetPassword(false);
+      setIsLoginModalOpen(false);
+      return;
+    }
+
+    const origin = window.location.origin;
+    const isSafeOrigin =
+      origin.startsWith('https://') ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+    if (!isSafeOrigin) {
+      toast.error('Password recovery is unavailable from this origin.');
+      return;
+    }
+    const redirectUrl = new URL('/update-password', origin).toString();
+
     setIsResetLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail.trim(), {
-        redirectTo: `${window.location.origin}/update-password`,
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+        redirectTo: redirectUrl,
       });
 
       if (error) {
         reportRuntimeError('LandingPage.resetPassword', error, 'auth_error');
-        toast.error(error.message);
-      } else {
-        recordSecurityEvent('password_recovery_requested', 'success');
-        toast.success('If an account exists, a reset link has been sent to your email.');
-        setResetEmail('');
-        setShowResetPassword(false);
-        setIsLoginModalOpen(false);
+        if (error.status === 429) {
+          toast.error('Too many reset requests. Please try again later.');
+          return;
+        }
       }
+
+      recordSecurityEvent('password_recovery_requested', 'success');
+      toast.success('If an account exists, a reset link has been sent to your email.');
+      setResetEmail('');
+      setShowResetPassword(false);
+      setIsLoginModalOpen(false);
     } catch (err) {
       console.error('Password reset error:', err);
       toast.error('An unexpected error occurred during password reset.');

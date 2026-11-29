@@ -6,6 +6,7 @@ import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, generateSecureProgressorId, isSafeAvatarUrl, isValidEmail } from '@/lib/security';
 import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
+import { syncExistingPushSubscription, triggerPushNotification } from '@/lib/pushNotifications';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -133,6 +134,7 @@ export default function PractitionerDashboard() {
 
         // State Lock
         setCurrentPractitionerId(practData.id);
+        void syncExistingPushSubscription();
         setUserData({
           id: practData.id,
           name: practData.name || '',
@@ -544,6 +546,11 @@ export default function PractitionerDashboard() {
         });
       } else {
         toast.success(`Successfully updated assignments for ${selectedProgressor.name}`);
+        const prevAssigned = new Set(progressor?.assigned_levels || []);
+        const hasNewAssignment = mergedLevels.some((lvl) => !prevAssigned.has(lvl));
+        if (hasNewAssignment) {
+          void triggerPushNotification('assignment_updated', { progressorId: selectedProgressor.id });
+        }
         
         // Update in-memory state for progressors
         setProgressors(prev => prev.map(p => {

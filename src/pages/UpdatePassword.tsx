@@ -4,6 +4,7 @@ import { Eye, EyeOff, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, validatePasswordStrength } from '@/lib/security';
 import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
+import { triggerPushNotification } from '@/lib/pushNotifications';
 import { toast } from 'sonner';
 
 export default function UpdatePassword() {
@@ -18,11 +19,38 @@ export default function UpdatePassword() {
 
   useEffect(() => {
     let active = true;
+    let verificationTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const hasRecoveryError =
+      searchParams.has('error') ||
+      searchParams.has('error_code') ||
+      hashParams.has('error') ||
+      hashParams.has('error_code');
+
+    if (hasRecoveryError) {
+      window.history.replaceState({}, '', '/update-password');
+      recordSecurityEvent('access_denied', 'denied', { targetType: 'password_recovery_expired' });
+      toast.error('This password reset link is invalid or has expired. Please request a new one.');
+      navigate('/', { replace: true });
+      return () => {
+        active = false;
+      };
+    }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session?.user) {
         setIsSessionVerified(true);
+        if (verificationTimeout) {
+          clearTimeout(verificationTimeout);
+          verificationTimeout = null;
+        }
+        // Scrub single-use code/hash from browser URL bar after exchange
+        if (window.location.search || window.location.hash) {
+          window.history.replaceState({}, '', '/update-password');
+        }
       } else if (event === 'SIGNED_OUT') {
         setIsSessionVerified(false);
       }
@@ -30,28 +58,48 @@ export default function UpdatePassword() {
 
     async function verifyRecoverySession() {
       const hasUrlAuthParams =
-        window.location.search.includes('code=') ||
-        window.location.hash.includes('access_token=') ||
-        window.location.hash.includes('type=recovery');
+        searchParams.has('code') ||
+        hashParams.has('access_token') ||
+        hashParams.get('type') === 'recovery';
 
       const { data: { user }, error } = await supabase.auth.getUser();
       if (!active) return;
 
       if (!error && user) {
         setIsSessionVerified(true);
+        if (window.location.search || window.location.hash) {
+          window.history.replaceState({}, '', '/update-password');
+        }
         return;
       }
 
       if (!hasUrlAuthParams) {
         toast.error('Invalid or expired password reset link. Please request a new one.');
-        navigate('/');
+        navigate('/', { replace: true });
+        return;
       }
+
+      // Allow brief window for PKCE code exchange to complete; redirect if token is invalid/reused
+      verificationTimeout = setTimeout(async () => {
+        if (!active) return;
+        const { data: { user: retryUser } } = await supabase.auth.getUser();
+        if (!active) return;
+        if (retryUser) {
+          setIsSessionVerified(true);
+          window.history.replaceState({}, '', '/update-password');
+        } else {
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'password_recovery_invalid' });
+          toast.error('Invalid or expired password reset link. Please request a new one.');
+          navigate('/', { replace: true });
+        }
+      }, 3000);
     }
 
     verifyRecoverySession();
 
     return () => {
       active = false;
+      if (verificationTimeout) clearTimeout(verificationTimeout);
       subscription.unsubscribe();
     };
   }, [navigate]);
@@ -81,7 +129,7 @@ export default function UpdatePassword() {
       if (userError || !user || !isSessionVerified) {
         recordSecurityEvent('access_denied', 'denied', { targetType: 'password_update' });
         toast.error('Invalid or expired password reset session. Please request a new link.');
-        navigate('/');
+        navigate('/', { replace: true });
         return;
       }
 
@@ -94,10 +142,11 @@ export default function UpdatePassword() {
         toast.error(error.message);
       } else {
         recordSecurityEvent('password_updated', 'success');
+        await triggerPushNotification('security_alert');
         await supabase.auth.signOut({ scope: 'global' });
         clearVoyageSessionStorage();
         toast.success('Your password has been updated successfully. Please log in.');
-        navigate('/');
+        navigate('/', { replace: true });
       }
     } catch (err) {
       console.error('Password update error:', err);
@@ -138,7 +187,7 @@ export default function UpdatePassword() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Enter new password"
                 className="w-full px-5 py-3 pr-12 rounded-[1.5rem] bg-input-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all text-sm"
-                disabled={isLoading}
+                disabled={isLoading || !isSessionVerified}
               />
               <button
                 type="button"
@@ -164,7 +213,7 @@ export default function UpdatePassword() {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Confirm new password"
                 className="w-full px-5 py-3 pr-12 rounded-[1.5rem] bg-input-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary transition-all text-sm"
-                disabled={isLoading}
+                disabled={isLoading || !isSessionVerified}
               />
               <button
                 type="button"
@@ -179,7 +228,7 @@ export default function UpdatePassword() {
 
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={isLoading || !isSessionVerified}
             className="w-full px-8 py-4 rounded-[2rem] bg-primary text-primary-foreground shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100 font-semibold text-sm cursor-pointer"
           >
             {isLoading ? 'Updating...' : 'Update Password'}

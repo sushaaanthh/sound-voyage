@@ -6,6 +6,7 @@ import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, isSafeAvatarUrl, isValidGameId } from '@/lib/security';
 import { recordSecurityEvent } from '@/lib/monitoring';
+import { syncExistingPushSubscription } from '@/lib/pushNotifications';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -188,6 +189,7 @@ export default function ProgressorDashboard() {
     if (isVerifying || !progressorId) return;
 
     setProgressor(progressorId);
+    void syncExistingPushSubscription();
 
     const fetchLatestData = async () => {
       try {

@@ -70,7 +70,7 @@ test('index.html has no inline scripts and dist build contains no sourcemaps or 
     for (const file of files.filter((f) => f.endsWith('.js'))) {
       const content = fs.readFileSync(path.join(assetsDir, file), 'utf8');
       assert.equal(
-        /GEMINI_API_KEY|AZURE_SPEECH_KEY|UPSTASH_REDIS_REST_TOKEN|SERVICE_ROLE|AIzaSy/.test(content),
+        /GEMINI_API_KEY|AZURE_SPEECH_KEY|UPSTASH_REDIS_REST_TOKEN|VAPID_PRIVATE_KEY|SERVICE_ROLE|AIzaSy/.test(content),
         false,
         `No secret key names or prefixes leaked in ${file}`
       );

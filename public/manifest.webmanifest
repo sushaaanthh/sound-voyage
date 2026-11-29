@@ -1,0 +1,21 @@
+{
+  "name": "Sound Voyage",
+  "short_name": "Sound Voyage",
+  "description": "Clinical vocal and phonological assessment games.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#FF6347",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/sv_vector.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

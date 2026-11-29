@@ -1,11 +1,17 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { LogOut, Clock, TrendingUp, MessageSquare, Star, Award, Target, Calendar, User } from 'lucide-react';
+import { LogOut, Clock, TrendingUp, MessageSquare, Star, Award, Target, Calendar, User, Bell, BellOff } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage } from '@/lib/security';
 import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
+import {
+  getPushStatus,
+  enablePushNotifications,
+  disablePushNotifications,
+  syncExistingPushSubscription,
+} from '@/lib/pushNotifications';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 
@@ -68,6 +74,37 @@ export default function ParentDashboard() {
   // UI States
   const [loading, setLoading] = useState(true);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [pushState, setPushState] = useState<{
+    supported: boolean;
+    permission: NotificationPermission | 'unsupported';
+    subscribed: boolean;
+  }>({ supported: false, permission: 'unsupported', subscribed: false });
+  const [isUpdatingPush, setIsUpdatingPush] = useState(false);
+
+  const handleTogglePush = async () => {
+    if (isUpdatingPush) return;
+    setIsUpdatingPush(true);
+    try {
+      if (pushState.subscribed) {
+        await disablePushNotifications();
+        toast.success('Device notifications disabled.');
+      } else {
+        const res = await enablePushNotifications();
+        if (res.ok) {
+          toast.success('Device notifications enabled.');
+        } else if (res.status === 'denied') {
+          toast.error('Notification permission was denied in your browser settings.');
+        } else if (res.status === 'unconfigured') {
+          toast.error('Push notifications are not configured on the server yet.');
+        } else {
+          toast.error('Unable to enable device notifications.');
+        }
+      }
+      setPushState(await getPushStatus());
+    } finally {
+      setIsUpdatingPush(false);
+    }
+  };
 
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
@@ -137,6 +174,7 @@ export default function ParentDashboard() {
         }));
 
         setChildren(formattedChildren);
+        void syncExistingPushSubscription().then(() => getPushStatus().then(setPushState));
 
         if (formattedChildren.length > 0) {
           const childInUrl = formattedChildren.find(c => c.id === progressorId);
@@ -320,6 +358,28 @@ export default function ParentDashboard() {
           </div>
 
           <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end border-t sm:border-t-0 pt-3 sm:pt-0 border-border/50">
+            {pushState.supported && (
+              <button
+                type="button"
+                onClick={handleTogglePush}
+                disabled={isUpdatingPush || pushState.permission === 'denied'}
+                title={
+                  pushState.permission === 'denied'
+                    ? 'Notifications blocked in browser'
+                    : pushState.subscribed
+                      ? 'Disable device notifications'
+                      : 'Enable device notifications'
+                }
+                aria-label={pushState.subscribed ? 'Disable device notifications' : 'Enable device notifications'}
+                className="p-2.5 sm:p-3 rounded-[1.25rem] sm:rounded-[1.5rem] bg-secondary hover:bg-muted hover:scale-105 active:scale-95 transition-all text-foreground border border-border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {pushState.subscribed ? (
+                  <Bell className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
+                ) : (
+                  <BellOff className="w-4 h-4 sm:w-5 sm:h-5 text-muted-foreground" />
+                )}
+              </button>
+            )}
             <ThemeToggle />
 
             <button

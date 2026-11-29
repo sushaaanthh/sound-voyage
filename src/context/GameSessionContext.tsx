@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 import { clearTTSAudioCache } from '@/lib/ttsClient';
+import { triggerPushNotification } from '@/lib/pushNotifications';
 
 interface GameSessionContextType {
   progressorId: string | null;
@@ -265,6 +266,8 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         if (progressorError) {
           console.error('Failed to update progressor badges in Supabase:', progressorError.message);
+        } else {
+          void triggerPushNotification('progress_update', { progressorId: activeId, badgeEarned: true });
         }
       }
     } catch (err) {
