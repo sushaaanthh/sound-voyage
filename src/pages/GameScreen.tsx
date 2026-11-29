@@ -56,6 +56,28 @@ export default function GameScreen() {
 
         if (!active || !profile) return;
 
+        const { data: platformConfig } = await supabase.rpc('get_public_platform_config');
+        if (!active) return;
+
+        if (platformConfig?.maintenance_mode) {
+          toast.error(platformConfig.maintenance_message || 'Platform is temporarily in maintenance mode.');
+          navigate(`/progressor/${profile.id}`, { replace: true });
+          return;
+        }
+
+        if (Array.isArray(platformConfig?.enabled_games)) {
+          const normalizedEnabled = platformConfig.enabled_games.map(String);
+          const isGameEnabled =
+            normalizedEnabled.includes(gameId!) ||
+            (gameId === 'sound-sync' && normalizedEnabled.includes('sound-synk')) ||
+            (gameId === 'sound-synk' && normalizedEnabled.includes('sound-sync'));
+          if (!isGameEnabled) {
+            toast.error('This activity is currently unavailable.');
+            navigate(`/progressor/${profile.id}`, { replace: true });
+            return;
+          }
+        }
+
         const completed = Array.isArray(profile.completed_levels) ? profile.completed_levels.map(String) : [];
         const assigned = Array.isArray(profile.assigned_levels) ? profile.assigned_levels.map(String) : [];
 

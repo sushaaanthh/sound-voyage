@@ -20,6 +20,7 @@ const GEMINI_TIMEOUT_MS = 15000;
 
 const ALLOWED_KEYS = new Set(['prompt']);
 const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
+let cachedMaintenanceState: { checkedAt: number; maintenanceMode: boolean; message: string } | null = null;
 
 function checkMemoryRateLimit(key: string, maxRequests: number): { allowed: boolean; count: number; retryAfterSec: number } {
   const now = Date.now();
@@ -162,6 +163,35 @@ function resolveCorsOrigin(req: any): { allowed: boolean; originHeader: string |
   return { allowed: false, originHeader: null };
 }
 
+async function isMaintenanceModeActive(token: string): Promise<{ active: boolean; message: string }> {
+  const now = Date.now();
+  if (cachedMaintenanceState && now - cachedMaintenanceState.checkedAt < 15000) {
+    return { active: cachedMaintenanceState.maintenanceMode, message: cachedMaintenanceState.message };
+  }
+  try {
+    if (!supabaseUrl || !supabaseAnonKey) return { active: false, message: '' };
+    const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        headers: { Authorization: `Bearer ${token}` },
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
+      },
+    });
+    const { data, error } = await client.rpc('get_public_platform_config');
+    if (error || !Array.isArray(data) || !data[0]) {
+      return { active: false, message: '' };
+    }
+    const maintenanceMode = Boolean(data[0].maintenance_mode);
+    const message = typeof data[0].maintenance_message === 'string' && data[0].maintenance_message.trim()
+      ? data[0].maintenance_message.trim()
+      : 'Sound Voyage is currently undergoing scheduled maintenance.';
+    cachedMaintenanceState = { checkedAt: now, maintenanceMode, message };
+    return { active: maintenanceMode, message };
+  } catch {
+    return { active: false, message: '' };
+  }
+}
+
 async function verifyToken(token: string): Promise<{ authenticated: boolean; userId?: string }> {
   try {
     if (!supabaseUrl || !supabaseAnonKey) return { authenticated: false };
@@ -245,6 +275,11 @@ export default async function handler(req: any, res: any) {
     console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'rate_limited', requestId, userId: authResult.userId, status: 429 }));
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+  }
+
+  const maintenance = await isMaintenanceModeActive(token);
+  if (maintenance.active) {
+    return res.status(503).json({ error: maintenance.message });
   }
 
   const contentTypeHeader = req.headers?.['content-type'];

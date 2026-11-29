@@ -9,6 +9,8 @@ const ParentDashboard = lazy(() => import("@/pages/ParentDashboard"));
 const GameScreen = lazy(() => import("@/pages/GameScreen"));
 const ResultScreen = lazy(() => import("@/pages/ResultScreen"));
 const UpdatePassword = lazy(() => import("@/pages/UpdatePassword"));
+const AdminLogin = lazy(() => import("@/pages/AdminLogin"));
+const AdminDashboard = lazy(() => import("@/pages/AdminDashboard"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 function RouteFallback(): ReactNode {
@@ -59,6 +61,14 @@ export const router = createBrowserRouter([
   {
     path: "/update-password",
     element: <LazyRoute component={UpdatePassword} />,
+  },
+  {
+    path: "/admin",
+    element: <LazyRoute component={AdminLogin} />,
+  },
+  {
+    path: "/admin/dashboard",
+    element: <LazyRoute component={AdminDashboard} />,
   },
   {
     path: "*",

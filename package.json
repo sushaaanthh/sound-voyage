@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/unit.test.ts tests/api.test.ts tests/workflows-and-security.test.ts tests/migrations-and-build.test.ts tests/push-and-recovery.test.ts",
+    "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/unit.test.ts tests/api.test.ts tests/workflows-and-security.test.ts tests/migrations-and-build.test.ts tests/push-and-recovery.test.ts tests/admin.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -401,6 +401,15 @@ export default async function handler(req: any, res: any) {
     return res.status(503).json({ error: 'VAPID keys are not configured on the server' });
   }
 
+  const { data: platformConfig } = await client.rpc('get_public_platform_config');
+  if (
+    eventType !== 'security_alert' &&
+    platformConfig &&
+    platformConfig.push_notifications_enabled === false
+  ) {
+    return res.status(200).json({ sent: 0, disabledByAdmin: true });
+  }
+
   const dedupKey = `${eventType}:${user.id}:${progressorId || 'self'}:${Boolean(badgeEarned)}`;
   if (isDuplicateEvent(dedupKey)) {
     return res.status(200).json({ sent: 0, deduplicated: true });
@@ -422,11 +431,15 @@ export default async function handler(req: any, res: any) {
   }
 
   let sent = 0;
+  let failed = 0;
   let expiredRemoved = 0;
 
   await Promise.all(
     subscriptions.map(async (sub: any) => {
-      if (!isValidPushEndpoint(sub.endpoint)) return;
+      if (!isValidPushEndpoint(sub.endpoint)) {
+        failed += 1;
+        return;
+      }
 
       const payload = buildNotificationPayload(
         eventType,
@@ -467,17 +480,33 @@ export default async function handler(req: any, res: any) {
             p_endpoint: sub.endpoint,
           });
           if (pruned) expiredRemoved += 1;
+          failed += 1;
           return;
         }
 
         if (pushRes.ok) {
           sent += 1;
+        } else {
+          failed += 1;
         }
       } catch {
-        // Non-fatal per-device delivery error
+        failed += 1;
       }
     })
   );
+
+  try {
+    await client.rpc('record_push_delivery_log', {
+      p_event_type: eventType,
+      p_target_role: null,
+      p_total_targets: subscriptions.length,
+      p_sent_count: sent,
+      p_failed_count: failed,
+      p_expired_removed_count: expiredRemoved,
+    });
+  } catch {
+    // Non-fatal push telemetry log failure
+  }
 
   console.info(
     JSON.stringify({
