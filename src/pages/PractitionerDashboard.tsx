@@ -5,6 +5,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, generateSecureProgressorId, isSafeAvatarUrl, isValidEmail } from '@/lib/security';
+import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -87,6 +88,7 @@ export default function PractitionerDashboard() {
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
     try {
+      recordSecurityEvent('auth_logout', 'success', { targetType: 'practitioner' });
       await supabase.auth.signOut({ scope: 'global' });
       clearVoyageSessionStorage();
       toast.success('Logged out successfully');
@@ -121,6 +123,7 @@ export default function PractitionerDashboard() {
           .maybeSingle();
 
         if (profileError || !practData) {
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'practitioner_dashboard' });
           await supabase.auth.signOut({ scope: 'local' });
           clearVoyageSessionStorage();
           toast.error('Access denied: Practitioner profile not found.');

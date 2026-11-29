@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import { reportRuntimeError } from '@/lib/monitoring';
 
 export interface GameSessionParams {
   progressorId: string;
@@ -75,6 +76,7 @@ export async function submitGameSession(params: GameSessionParams) {
 
     if (insertError) {
       console.error('Failed to save game session telemetry:', insertError.message);
+      reportRuntimeError('telemetryUtils.insertGameSession', insertError, 'db_error');
       return { success: false, error: insertError };
     }
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, validatePasswordStrength } from '@/lib/security';
+import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
 import { toast } from 'sonner';
 
 export default function UpdatePassword() {
@@ -78,6 +79,7 @@ export default function UpdatePassword() {
     try {
       const { data: { user }, error: userError } = await supabase.auth.getUser();
       if (userError || !user || !isSessionVerified) {
+        recordSecurityEvent('access_denied', 'denied', { targetType: 'password_update' });
         toast.error('Invalid or expired password reset session. Please request a new link.');
         navigate('/');
         return;
@@ -88,8 +90,10 @@ export default function UpdatePassword() {
       });
 
       if (error) {
+        reportRuntimeError('UpdatePassword.updateUser', error, 'auth_error');
         toast.error(error.message);
       } else {
+        recordSecurityEvent('password_updated', 'success');
         await supabase.auth.signOut({ scope: 'global' });
         clearVoyageSessionStorage();
         toast.success('Your password has been updated successfully. Please log in.');

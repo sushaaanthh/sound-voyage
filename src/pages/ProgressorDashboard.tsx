@@ -5,6 +5,7 @@ import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, isSafeAvatarUrl, isValidGameId } from '@/lib/security';
+import { recordSecurityEvent } from '@/lib/monitoring';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -83,6 +84,7 @@ export default function ProgressorDashboard() {
           .maybeSingle();
 
         if (profileError || !trueProfile) {
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'progressor_dashboard' });
           await supabase.auth.signOut({ scope: 'local' });
           clearVoyageSessionStorage();
           toast.error('Access denied: Profile not found or unauthorized.');
@@ -91,6 +93,7 @@ export default function ProgressorDashboard() {
         }
 
         if (progressorId !== trueProfile.id) {
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'progressor_idor', targetId: progressorId });
           toast.error('Access denied: You do not have permission to view this dashboard.');
           // Redirect the user to their own authorized URL
           navigate(`/progressor/${trueProfile.id}`, { replace: true });
@@ -131,6 +134,7 @@ export default function ProgressorDashboard() {
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
     try {
+      recordSecurityEvent('auth_logout', 'success', { targetType: 'progressor' });
       await supabase.auth.signOut({ scope: 'global' });
       clearVoyageSessionStorage();
       toast.success('Logged out successfully');

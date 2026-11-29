@@ -123,6 +123,9 @@ export async function fetchTTSAudio(text: string, isPhoneme: boolean = false, co
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'TTS failed';
     console.error('[TTS] Audio retrieval failed:', msg);
+    import('./monitoring').then(({ reportRuntimeError }) => {
+      reportRuntimeError('ttsClient.fetchTTSAudio', error, 'api_error');
+    }).catch(() => {});
     return null;
   } finally {
     inFlightAudioRequests.delete(cacheKey);

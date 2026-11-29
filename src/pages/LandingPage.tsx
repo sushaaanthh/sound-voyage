@@ -5,6 +5,7 @@ import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, validatePasswordStrength, isValidEmail } from '@/lib/security';
+import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
 import { toast } from 'sonner';
 import TermsOfUse from '@/components/common/TermsOfUse';
 
@@ -188,6 +189,7 @@ export default function LandingPage() {
 
         if (authError || !authData.user) {
           recordFailedAttempt();
+          recordSecurityEvent('auth_login_failure', 'failure', { targetType: selectedRole });
           toast.error(authError?.message || 'Login failed. Please check your credentials.');
           return;
         }
@@ -202,6 +204,7 @@ export default function LandingPage() {
 
           if (!practitionerData) {
             recordFailedAttempt();
+            recordSecurityEvent('access_denied', 'denied', { targetType: 'practitioner' });
             toast.error('Access denied: Practitioner profile not found.');
             await supabase.auth.signOut({ scope: 'local' });
             clearVoyageSessionStorage();
@@ -209,6 +212,7 @@ export default function LandingPage() {
           }
 
           clearFailedAttempts();
+          recordSecurityEvent('auth_login_success', 'success', { targetType: 'practitioner', targetId: practitionerData.id });
           toast.success('Successfully logged in as Practitioner');
           navigate('/practitioner');
         } else {
@@ -221,6 +225,7 @@ export default function LandingPage() {
 
           if (!parentData) {
             recordFailedAttempt();
+            recordSecurityEvent('access_denied', 'denied', { targetType: 'parent' });
             toast.error('Access denied: Parent profile not found.');
             await supabase.auth.signOut({ scope: 'local' });
             clearVoyageSessionStorage();
@@ -228,6 +233,7 @@ export default function LandingPage() {
           }
 
           clearFailedAttempts();
+          recordSecurityEvent('auth_login_success', 'success', { targetType: 'parent' });
           toast.success('Successfully logged in as Parent');
           navigate('/parent');
         }
@@ -248,6 +254,7 @@ export default function LandingPage() {
 
         if (authError || !authData.user) {
           recordFailedAttempt();
+          recordSecurityEvent('auth_login_failure', 'failure', { targetType: 'progressor' });
           toast.error(authError?.message || 'Login failed. Please check your credentials.');
           return;
         }
@@ -261,6 +268,7 @@ export default function LandingPage() {
 
         if (!progressorProfile) {
           recordFailedAttempt();
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'progressor' });
           toast.error('User profile not found in database.');
           await supabase.auth.signOut({ scope: 'local' });
           clearVoyageSessionStorage();
@@ -268,6 +276,7 @@ export default function LandingPage() {
         }
 
         clearFailedAttempts();
+        recordSecurityEvent('auth_login_success', 'success', { targetType: 'progressor', targetId: progressorProfile.id });
         updateSession(
           progressorProfile.id,
           progressorProfile.name || '',
@@ -354,12 +363,14 @@ export default function LandingPage() {
           }]);
 
           if (dbError) {
+            recordSecurityEvent('auth_signup_failure', 'failure', { targetType: 'practitioner' });
             await supabase.auth.signOut({ scope: 'local' });
             clearVoyageSessionStorage();
             toast.error('Database profile insertion failed: ' + dbError.message);
             return;
           }
 
+          recordSecurityEvent('auth_signup_success', 'success', { targetType: 'practitioner', targetId: signupPractitionerId.trim() });
           toast.success('Practitioner account created!');
           setIsLoginModalOpen(false);
           setShowSignUp(false);
@@ -419,11 +430,14 @@ export default function LandingPage() {
           }]);
 
           if (dbError) {
+            recordSecurityEvent('auth_signup_failure', 'failure', { targetType: 'parent' });
             await supabase.auth.signOut({ scope: 'local' });
             clearVoyageSessionStorage();
             toast.error('Database profile insertion failed: ' + dbError.message);
             return;
           }
+
+          recordSecurityEvent('auth_signup_success', 'success', { targetType: 'parent' });
 
           // Step 3: Verified auto-link child Progressor via atomic RPC (optional)
           if (signupChildId.trim()) {
@@ -575,12 +589,14 @@ export default function LandingPage() {
           });
 
           if (claimError) {
+            recordSecurityEvent('auth_signup_failure', 'failure', { targetType: 'progressor', targetId: trimmedProgressorId });
             await supabase.auth.signOut({ scope: 'local' });
             clearVoyageSessionStorage();
             toast.error('Account created, but failed to link profile: ' + claimError.message);
             return;
           }
 
+          recordSecurityEvent('auth_signup_success', 'success', { targetType: 'progressor', targetId: trimmedProgressorId });
           await supabase.auth.signOut({ scope: 'local' });
           clearVoyageSessionStorage();
 
@@ -628,8 +644,10 @@ export default function LandingPage() {
       });
 
       if (error) {
+        reportRuntimeError('LandingPage.resetPassword', error, 'auth_error');
         toast.error(error.message);
       } else {
+        recordSecurityEvent('password_recovery_requested', 'success');
         toast.success('If an account exists, a reset link has been sent to your email.');
         setResetEmail('');
         setShowResetPassword(false);

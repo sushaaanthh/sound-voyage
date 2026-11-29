@@ -204,6 +204,7 @@ export default async function handler(req: any, res: any) {
   }
 
   if (!cors.allowed) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'cors_denied', requestId, status: 403 }));
     return res.status(403).json({ error: 'Origin not allowed' });
   }
 
@@ -219,18 +220,21 @@ export default async function handler(req: any, res: any) {
   const clientIp = getTrustedClientIp(req);
   const preAuthLimit = checkMemoryRateLimit(`preauth:gemini:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
   if (!preAuthLimit.allowed) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'preauth_rate_limited', requestId, status: 429 }));
     res.setHeader('Retry-After', String(preAuthLimit.retryAfterSec));
     return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
   }
 
   const authHeader = req.headers?.authorization;
   if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'auth_missing', requestId, status: 401 }));
     return res.status(401).json({ error: 'Authentication required' });
   }
 
   const token = authHeader.slice(7).trim();
   const authResult = await verifyToken(token);
   if (!authResult.authenticated || !authResult.userId) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'auth_invalid', requestId, status: 401 }));
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
@@ -238,6 +242,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
   if (!limit.allowed) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'rate_limited', requestId, userId: authResult.userId, status: 429 }));
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
   }
@@ -285,13 +290,13 @@ export default async function handler(req: any, res: any) {
       ),
     ]);
     const text = result.response.text();
-    console.info(`[Gemini] id=${requestId} status=200 durationMs=${Date.now() - startedAt}`);
+    console.info(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'success', requestId, userId: authResult.userId, status: 200, durationMs: Date.now() - startedAt }));
     return res.status(200).json({ text });
   } catch (error) {
     const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const status = isTimeout ? 504 : 502;
     const message = error instanceof Error ? error.name : 'UnknownError';
-    console.error(`[Gemini] id=${requestId} status=${status} durationMs=${Date.now() - startedAt} err=${message}`);
+    console.error(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'upstream_failure', requestId, userId: authResult.userId, status, durationMs: Date.now() - startedAt, err: message }));
     return res.status(status).json({
       error: isTimeout ? 'AI service timed out' : 'Failed to generate content from AI',
     });

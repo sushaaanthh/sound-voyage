@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage } from '@/lib/security';
+import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 
@@ -71,6 +72,7 @@ export default function ParentDashboard() {
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
     try {
+      recordSecurityEvent('auth_logout', 'success', { targetType: 'parent' });
       await supabase.auth.signOut({ scope: 'global' });
       clearVoyageSessionStorage();
       toast.success('Logged out successfully');
@@ -103,6 +105,7 @@ export default function ParentDashboard() {
           .maybeSingle();
 
         if (parentError || !parentProfile) {
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'parent_dashboard' });
           await supabase.auth.signOut({ scope: 'local' });
           clearVoyageSessionStorage();
           toast.error('Access denied: Parent profile not found.');
@@ -117,6 +120,7 @@ export default function ParentDashboard() {
 
         if (error) {
           console.error('Error fetching children:', error.message);
+          reportRuntimeError('ParentDashboard.fetchChildren', error, 'db_error');
           toast.error('Failed to load child profiles.');
           return;
         }

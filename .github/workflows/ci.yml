@@ -1,0 +1,42 @@
+name: CI Security & Reliability Pipeline
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependency vulnerability audit
+        run: pnpm audit --audit-level=high
+
+      - name: TypeScript typecheck (frontend & serverless APIs)
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm exec tsc --noEmit --ignoreConfig --target es2022 --module nodenext --moduleResolution nodenext --skipLibCheck --strict --types node api/gemini.ts api/tts.ts api/health.ts api/telemetry.ts
+
+      - name: Production build
+        run: pnpm run build
+
+      - name: Automated unit, API, security & workflow tests
+        run: pnpm test
