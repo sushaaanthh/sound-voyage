@@ -4,6 +4,7 @@ import { Search, Plus, X, Trash2, History, ShieldAlert, TrendingUp, LogOut, User
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
+import { clearVoyageSessionStorage, generateSecureProgressorId, isValidEmail } from '@/lib/security';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -86,11 +87,13 @@ export default function PractitionerDashboard() {
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
     try {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'global' });
+      clearVoyageSessionStorage();
       toast.success('Logged out successfully');
       navigate('/');
     } catch (err) {
       console.error('Logout error:', err);
+      clearVoyageSessionStorage();
       toast.error('An error occurred during logout.');
       navigate('/');
     }
@@ -104,6 +107,7 @@ export default function PractitionerDashboard() {
         // Auth Check
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) {
+          clearVoyageSessionStorage();
           toast.error('Authentication failed. Please log in again.');
           navigate('/');
           return;
@@ -117,6 +121,8 @@ export default function PractitionerDashboard() {
           .maybeSingle();
 
         if (profileError || !practData) {
+          await supabase.auth.signOut({ scope: 'local' });
+          clearVoyageSessionStorage();
           toast.error('Access denied: Practitioner profile not found.');
           navigate('/');
           return;
@@ -290,7 +296,14 @@ export default function PractitionerDashboard() {
   );
 
   const handleCreateProgressor = async () => {
-    const assignedEmail = newProgressorEmail;
+    const assignedEmail = newProgressorEmail.trim();
+    if (assignedEmail && !isValidEmail(assignedEmail)) {
+      toast.error('Please enter a valid email address.');
+      return;
+    }
+
+    const parsedAge = parseInt(newProgressorAge, 10);
+    const safeAge = !isNaN(parsedAge) && parsedAge >= 0 && parsedAge <= 120 ? parsedAge : 0;
 
     try {
       if (!currentPractitionerId) {
@@ -298,8 +311,8 @@ export default function PractitionerDashboard() {
         return;
       }
 
-      const newId = 'PRG-' + Math.random().toString(36).substring(2, 7).toUpperCase();
-      const newName = newProgressorName || 'Pending Registration';
+      const newId = generateSecureProgressorId();
+      const newName = newProgressorName.trim() || 'Pending Registration';
 
       // Insert directly into progressors table
       const { error: profileError } = await supabase
@@ -309,10 +322,10 @@ export default function PractitionerDashboard() {
             id: newId,
             name: newName,
             practitioner_id: currentPractitionerId,
-            age: parseInt(newProgressorAge, 10) || 0,
+            age: safeAge,
             completed_levels: [],
             assigned_email: assignedEmail || null,
-            parent_name: parentName || null
+            parent_name: parentName.trim() || null
           }
         ]);
 
@@ -326,9 +339,9 @@ export default function PractitionerDashboard() {
       const newProgressor: Progressor = {
         id: newId,
         name: newName,
-        age: parseInt(newProgressorAge, 10) || 0,
+        age: safeAge,
         assignedEmail: assignedEmail || '',
-        parentName: parentName || '',
+        parentName: parentName.trim() || '',
         lastSession: 'No sessions yet',
         completedLevels: [],
         assignedLevels: [],
@@ -382,28 +395,38 @@ export default function PractitionerDashboard() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDetailsProgressor) return;
+    if (!selectedDetailsProgressor || !currentPractitionerId) return;
 
     setIsUpdatingProfile(true);
     try {
       let parent: { id: string } | null = null;
 
       if (editEmail.trim()) {
-        const { data: parentData, error: parentError } = await supabase
-          .from('parents')
-          .select('id')
-          .eq('email', editEmail.trim())
-          .maybeSingle();
+        if (!isValidEmail(editEmail)) {
+          toast.error('Please enter a valid email address.');
+          setIsUpdatingProfile(false);
+          return;
+        }
 
-        if (parentError || !parentData) {
+        const { data: parentId, error: parentError } = await supabase.rpc('lookup_parent_id_by_email', {
+          p_email: editEmail.trim(),
+        });
+
+        if (parentError || !parentId) {
           toast.error("Error: No registered parent found with this email.");
           setIsUpdatingProfile(false);
           return;
         }
-        parent = parentData;
+        parent = { id: parentId };
       }
 
       const parsedAge = parseInt(editAge, 10) || 0;
+      if (parsedAge < 1 || parsedAge > 120) {
+        toast.error('Please enter a valid age between 1 and 120.');
+        setIsUpdatingProfile(false);
+        return;
+      }
+
       const updatePayload: any = {
         name: editName.trim(),
         age: parsedAge,
@@ -416,7 +439,8 @@ export default function PractitionerDashboard() {
       const { error: updateError } = await supabase
         .from('progressors')
         .update(updatePayload)
-        .eq('id', selectedDetailsProgressor.id);
+        .eq('id', selectedDetailsProgressor.id)
+        .eq('practitioner_id', currentPractitionerId);
 
       if (updateError) {
         console.error('Error updating profile:', updateError.message);
@@ -447,13 +471,14 @@ export default function PractitionerDashboard() {
 
   // Delete Progressor logic
   const handleDeleteProgressor = async () => {
-    if (!progressorToDelete) return;
+    if (!progressorToDelete || !currentPractitionerId) return;
     try {
-      // Delete from progressors table
+      // Delete from progressors table scoped to owning practitioner
       const { error: profileError } = await supabase
         .from('progressors')
         .delete()
-        .eq('id', progressorToDelete.id);
+        .eq('id', progressorToDelete.id)
+        .eq('practitioner_id', currentPractitionerId);
 
       if (profileError) {
         console.error('Error deleting progressor profile:', profileError.message);
@@ -474,7 +499,7 @@ export default function PractitionerDashboard() {
 
   // Save task assignments to Supabase
   const handleSaveAssignments = async () => {
-    if (!selectedProgressor) {
+    if (!selectedProgressor || !currentPractitionerId) {
       toast.error('No progressor selected.');
       return;
     }
@@ -485,6 +510,7 @@ export default function PractitionerDashboard() {
         .from('progressors')
         .select('assigned_levels')
         .eq('id', selectedProgressor.id)
+        .eq('practitioner_id', currentPractitionerId)
         .single();
 
       if (fetchError) {
@@ -496,13 +522,15 @@ export default function PractitionerDashboard() {
         return;
       }
 
-      // Merge newly selected levels with existing ones without duplicates
-      const mergedLevels = Array.from(new Set([...(progressor?.assigned_levels || []), ...selectedLevelsToAssign]));
+      // Merge newly selected levels with existing ones without duplicates and validate format
+      const mergedLevels = Array.from(new Set([...(progressor?.assigned_levels || []), ...selectedLevelsToAssign]))
+        .filter((key): key is string => typeof key === 'string' && /^[a-z0-9-]+-[0-9]{1,2}$/.test(key));
 
       const { error: updateError } = await supabase
         .from('progressors')
         .update({ assigned_levels: mergedLevels })
-        .eq('id', selectedProgressor.id);
+        .eq('id', selectedProgressor.id)
+        .eq('practitioner_id', currentPractitionerId);
 
       if (updateError) {
         console.error('Error saving assignments:', updateError.message);

@@ -4,6 +4,7 @@ import { LogOut, Lock, Target, Map as MapIcon, Route, Shuffle, PackageSearch, Lu
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
+import { clearVoyageSessionStorage } from '@/lib/security';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import ProfileModal from '@/components/ui/ProfileModal';
@@ -69,6 +70,7 @@ export default function ProgressorDashboard() {
       try {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) {
+          clearVoyageSessionStorage();
           toast.error('Authentication required. Please log in again.');
           navigate('/');
           return;
@@ -81,6 +83,8 @@ export default function ProgressorDashboard() {
           .maybeSingle();
 
         if (profileError || !trueProfile) {
+          await supabase.auth.signOut({ scope: 'local' });
+          clearVoyageSessionStorage();
           toast.error('Access denied: Profile not found or unauthorized.');
           navigate('/');
           return;
@@ -89,7 +93,7 @@ export default function ProgressorDashboard() {
         if (progressorId !== trueProfile.id) {
           toast.error('Access denied: You do not have permission to view this dashboard.');
           // Redirect the user to their own authorized URL
-          navigate(`/progressor/${trueProfile.id}`);
+          navigate(`/progressor/${trueProfile.id}`, { replace: true });
           return;
         }
 
@@ -127,11 +131,13 @@ export default function ProgressorDashboard() {
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
     try {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'global' });
+      clearVoyageSessionStorage();
       toast.success('Logged out successfully');
       navigate('/');
     } catch (err) {
       console.error('Logout error:', err);
+      clearVoyageSessionStorage();
       toast.error('An error occurred during logout.');
       navigate('/');
     }
@@ -173,9 +179,9 @@ export default function ProgressorDashboard() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Set the active progressor in context and fetch/subscribe to the DB
+  // Set the active progressor in context and fetch/subscribe to the DB only after ownership verification
   useEffect(() => {
-    if (!progressorId) return;
+    if (isVerifying || !progressorId) return;
 
     setProgressor(progressorId);
 
@@ -253,7 +259,7 @@ export default function ProgressorDashboard() {
     return () => {
       subscription.unsubscribe();
     };
-  }, [progressorId]);
+  }, [isVerifying, progressorId, setProgressor, updateSession]);
 
   // Pre-select game if returning from result screen
   useEffect(() => {

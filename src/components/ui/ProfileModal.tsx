@@ -18,6 +18,13 @@ interface ProfileModalProps {
   onUpdate: (newAvatarUrl: string | null) => void;
 }
 
+const ALLOWED_AVATAR_TYPES: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
 export default function ProfileModal({
   isOpen,
   onClose,
@@ -32,14 +39,37 @@ export default function ProfileModal({
 
   if (!isOpen) return null;
 
-  // Helper to extract file path from public URL
+  // Helper to extract validated file path belonging to this user from public URL
   const getPathFromUrl = (url: string) => {
     const parts = url.split('/avatars/');
     if (parts.length > 1) {
-      // Decode URL encoding (e.g. %20 -> space, %2F -> /)
-      return decodeURIComponent(parts[1]);
+      const decoded = decodeURIComponent(parts[1].split('?')[0]);
+      if (
+        decoded &&
+        userId &&
+        decoded.startsWith(`${userId}-`) &&
+        !decoded.includes('/') &&
+        !decoded.includes('..')
+      ) {
+        return decoded;
+      }
     }
     return null;
+  };
+
+  const verifyAvatarOwner = async (): Promise<boolean> => {
+    if (!userId) return false;
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error || !user) return false;
+
+    const tableName = role === 'progressor' ? 'progressors' : 'practitioners';
+    const { data } = await supabase
+      .from(tableName)
+      .select('id, auth_user_id')
+      .eq('id', userId)
+      .maybeSingle();
+
+    return Boolean(data && data.auth_user_id === user.id);
   };
 
   const handleUploadClick = () => {
@@ -50,13 +80,14 @@ export default function ProfileModal({
     const file = event.target.files?.[0];
     if (!file) return;
 
-    // Validate file type
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please upload an image file.');
+    // Strictly allow safe raster image MIME types (block SVG/script uploads)
+    const safeExt = ALLOWED_AVATAR_TYPES[file.type];
+    if (!safeExt) {
+      toast.error('Please upload a PNG, JPG, WEBP, or GIF image.');
       return;
     }
 
-    // Validate file size (e.g., max 5MB)
+    // Validate file size (max 5MB)
     const maxSize = 5 * 1024 * 1024;
     if (file.size > maxSize) {
       toast.error('Image size should be less than 5MB.');
@@ -65,15 +96,20 @@ export default function ProfileModal({
 
     setIsUploading(true);
     try {
-      const fileExt = file.name.split('.').pop() || 'png';
-      const filePath = `${userId}-${Date.now()}.${fileExt}`;
+      const owned = await verifyAvatarOwner();
+      if (!owned) {
+        throw new Error('Unauthorized profile update.');
+      }
+
+      const filePath = `${userId}-${Date.now()}.${safeExt}`;
 
       // 1. Upload to Supabase Storage
       const { error: uploadError } = await supabase.storage
         .from('avatars')
         .upload(filePath, file, {
           cacheControl: '3600',
-          upsert: true,
+          contentType: file.type,
+          upsert: false,
         });
 
       if (uploadError) {
@@ -96,11 +132,10 @@ export default function ProfileModal({
         throw new Error('Database update failed: ' + dbError.message);
       }
 
-      // 4. (Optional but recommended) Delete old avatar file from storage to save space
+      // 4. Delete old owned avatar file from storage to save space
       if (userData?.avatar_url) {
         const oldPath = getPathFromUrl(userData.avatar_url);
         if (oldPath) {
-          // Fire and forget delete to keep execution fast
           supabase.storage.from('avatars').remove([oldPath]).catch(err => {
             console.error('Failed to delete old avatar:', err);
           });
@@ -126,6 +161,11 @@ export default function ProfileModal({
 
     setIsRemoving(true);
     try {
+      const owned = await verifyAvatarOwner();
+      if (!owned) {
+        throw new Error('Unauthorized profile update.');
+      }
+
       const tableName = role === 'progressor' ? 'progressors' : 'practitioners';
 
       // 1. Update database table
@@ -232,7 +272,7 @@ export default function ProfileModal({
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp,image/gif"
               className="hidden"
             />
           </div>

@@ -1,0 +1,97 @@
+const SESSION_STORAGE_KEYS = [
+  'voyage_progressor_id',
+  'voyage_progressor_name',
+  'voyage_completed_levels',
+  'voyage_assigned_levels',
+  'voyage_earned_badges',
+];
+
+export const ALLOWED_GAME_IDS = [
+  'phoneme-pop',
+  'position-pilot',
+  'sound-trail',
+  'sound-synk',
+  'sound-sync',
+  'sound-sorter',
+] as const;
+
+export function clearVoyageSessionStorage(): void {
+  try {
+    for (const key of SESSION_STORAGE_KEYS) {
+      sessionStorage.removeItem(key);
+    }
+    localStorage.removeItem('viewedBadgesCount');
+  } catch {
+    // Ignore storage access errors in restricted browser contexts
+  }
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (!password || password.length < 8) {
+    return 'Password must be at least 8 characters long and include uppercase, lowercase, and a number.';
+  }
+  if (password.length > 128) {
+    return 'Password must be 128 characters or fewer.';
+  }
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Password must be at least 8 characters long and include uppercase, lowercase, and a number.';
+  }
+  return null;
+}
+
+export function isValidEmail(email: string): boolean {
+  const trimmed = email.trim();
+  return trimmed.length > 0 && trimmed.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+export function isValidGameId(gameId: string): boolean {
+  return (ALLOWED_GAME_IDS as readonly string[]).includes(gameId);
+}
+
+export function isLevelUnlockedForProgressor(
+  gameId: string,
+  levelNum: number,
+  completedLevels: string[],
+  assignedLevels: string[]
+): boolean {
+  if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > 20) {
+    return false;
+  }
+  if (levelNum === 1) return true;
+
+  const safeCompleted = Array.isArray(completedLevels) ? completedLevels : [];
+  const safeAssigned = Array.isArray(assignedLevels) ? assignedLevels : [];
+
+  const getKeysForLevel = (lvl: number) => {
+    const keys = [`${gameId}-${lvl}`];
+    if (gameId === 'sound-sync') keys.push(`sound-synk-${lvl}`);
+    if (gameId === 'sound-synk') keys.push(`sound-sync-${lvl}`);
+    return keys;
+  };
+
+  if (levelNum === 2) {
+    const prevKeys = getKeysForLevel(1);
+    return prevKeys.some((k) => safeCompleted.includes(k));
+  }
+
+  const currentKeys = getKeysForLevel(levelNum);
+  return currentKeys.some((k) => safeAssigned.includes(k));
+}
+
+export function generateSecureProgressorId(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const length = 6;
+  const randomBytes = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(randomBytes);
+  } else {
+    for (let i = 0; i < length; i++) {
+      randomBytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < length; i++) {
+    suffix += alphabet[randomBytes[i] % alphabet.length];
+  }
+  return `PRG-${suffix}`;
+}

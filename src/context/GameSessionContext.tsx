@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { clearVoyageSessionStorage, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 
 interface GameSessionContextType {
   progressorId: string | null;
@@ -18,14 +19,15 @@ interface GameSessionContextType {
   ) => Promise<void>;
   awardBadgeToUser: (gameId: string) => Promise<void>;
   updateSession: (id: string, name: string, completedLevels: string[], assignedLevels: string[], earnedBadges: string[]) => void;
+  resetSession: () => void;
 }
 
 const GameSessionContext = createContext<GameSessionContextType | undefined>(undefined);
 
 async function verifyProgressorOwnership(progressorId: string): Promise<boolean> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return false;
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error || !user) return false;
 
     const { data: profile } = await supabase
       .from('progressors')
@@ -77,13 +79,34 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   });
 
-  const updateSession = (id: string, newName: string, levels: any[], assigned: any[], badges: any[]) => {
+  const resetSession = useCallback(() => {
+    setProgressorId(null);
+    setName(null);
+    setCompletedLevels([]);
+    setAssignedLevels([]);
+    setEarnedBadges([]);
+    clearVoyageSessionStorage();
+  }, []);
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session) {
+        resetSession();
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [resetSession]);
+
+  const updateSession = useCallback((id: string, newName: string, levels: any[], assigned: any[], badges: any[]) => {
     setProgressorId(id);
     setName(newName);
-    
+
     const stringLevels = (Array.isArray(levels) ? levels : []).map(l => String(l));
     setCompletedLevels(stringLevels);
-    
+
     const stringAssigned = (Array.isArray(assigned) ? assigned : []).map(l => String(l));
     setAssignedLevels(stringAssigned);
 
@@ -95,28 +118,34 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     sessionStorage.setItem('voyage_completed_levels', JSON.stringify(stringLevels));
     sessionStorage.setItem('voyage_assigned_levels', JSON.stringify(stringAssigned));
     sessionStorage.setItem('voyage_earned_badges', JSON.stringify(stringBadges));
-  };
+  }, []);
 
-  const setProgressor = async (id: string) => {
-    if (progressorId === id) return;
+  const setProgressor = useCallback(async (id: string) => {
+    if (!id || progressorId === id) return;
 
     try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || !user) {
+        console.error('Authentication required to load progressor profile');
+        resetSession();
+        return;
+      }
+
       const { data, error } = await supabase
         .from('progressors')
         .select('name, completed_levels, assigned_levels, earned_badges, auth_user_id')
         .eq('id', id)
         .single();
 
-      if (error) {
-        console.error('Error fetching progressor profile:', error.message);
-        updateSession(id, 'Demo Progressor', [], [], []);
+      if (error || !data) {
+        console.error('Error fetching progressor profile:', error?.message || 'Not found');
+        resetSession();
         return;
       }
 
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user && data.auth_user_id !== user.id) {
+      if (data.auth_user_id !== user.id) {
         console.error('Unauthorized progressor access attempt');
-        updateSession(id, 'Demo Progressor', [], [], []);
+        resetSession();
         return;
       }
 
@@ -129,11 +158,11 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       );
     } catch (err) {
       console.error('Failed to set progressor:', err);
-      updateSession(id, 'Demo Progressor', [], [], []);
+      resetSession();
     }
-  };
+  }, [progressorId, resetSession, updateSession]);
 
-  const saveGameResult = async (
+  const saveGameResult = useCallback(async (
     gameId: string,
     level: number,
     _score: number,
@@ -142,7 +171,14 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     _totalQuestions: number
   ) => {
     const activeId = progressorId || 'demo';
-    
+
+    if (!isValidGameId(gameId) || !Number.isInteger(level) || level < 1 || level > 20) {
+      console.error('Invalid gameId or level for saveGameResult');
+      return;
+    }
+
+    const clampedAccuracy = Math.max(0, Math.min(100, accuracy));
+
     try {
       if (activeId !== 'demo') {
         const owned = await verifyProgressorOwnership(activeId);
@@ -152,7 +188,12 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
       }
 
-      if (accuracy >= 60) {
+      if (clampedAccuracy >= 60) {
+        if (activeId !== 'demo' && !isLevelUnlockedForProgressor(gameId, level, completedLevels, assignedLevels)) {
+          console.error('Unauthorized: level is not unlocked or assigned');
+          return;
+        }
+
         const compositeKey = `${gameId}-${level}`;
         const updatedLevels = completedLevels.includes(compositeKey)
           ? completedLevels
@@ -175,12 +216,16 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch (err) {
       console.error('Failed to save game result:', err);
     }
-  };
+  }, [progressorId, completedLevels, assignedLevels]);
 
-  const awardBadgeToUser = async (gameId: string) => {
+  const awardBadgeToUser = useCallback(async (gameId: string) => {
     const activeId = progressorId || 'demo';
+    if (!isValidGameId(gameId)) {
+      console.error('Invalid gameId for badge award');
+      return;
+    }
     const badgeId = `${gameId}-master`;
-    
+
     try {
       if (activeId !== 'demo') {
         const owned = await verifyProgressorOwnership(activeId);
@@ -223,7 +268,7 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch (err) {
       console.error('Failed to award badge:', err);
     }
-  };
+  }, [progressorId, earnedBadges]);
 
   return (
     <GameSessionContext.Provider
@@ -237,6 +282,7 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         saveGameResult,
         awardBadgeToUser,
         updateSession,
+        resetSession,
       }}
     >
       {children}

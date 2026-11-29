@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 
 export interface GameSessionParams {
   progressorId: string;
@@ -16,6 +17,15 @@ export async function submitGameSession(params: GameSessionParams) {
       return { success: true };
     }
 
+    if (!isValidGameId(params.gameId)) {
+      return { success: false, error: { message: 'Invalid game identifier' } };
+    }
+
+    const levelNum = Math.floor(Number(params.level));
+    if (!Number.isFinite(levelNum) || levelNum < 1 || levelNum > 20) {
+      return { success: false, error: { message: 'Invalid level number' } };
+    }
+
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
       return { success: false, error: { message: 'Authentication required' } };
@@ -23,7 +33,7 @@ export async function submitGameSession(params: GameSessionParams) {
 
     const { data: profile, error: profileError } = await supabase
       .from('progressors')
-      .select('auth_user_id')
+      .select('auth_user_id, completed_levels, assigned_levels')
       .eq('id', params.progressorId)
       .maybeSingle();
 
@@ -35,19 +45,31 @@ export async function submitGameSession(params: GameSessionParams) {
       return { success: false, error: { message: 'Unauthorized: not your progressor' } };
     }
 
-    const clampedAccuracy = Math.max(0, Math.min(100, params.accuracy));
-    const clampedScore = Math.max(0, params.score);
-    const clampedTotalQuestions = Math.max(1, params.totalQuestions);
+    const currentCompleted = Array.isArray(profile.completed_levels)
+      ? profile.completed_levels.map(String)
+      : [];
+    const currentAssigned = Array.isArray(profile.assigned_levels)
+      ? profile.assigned_levels.map(String)
+      : [];
+
+    if (levelNum >= 3 && !isLevelUnlockedForProgressor(params.gameId, levelNum, currentCompleted, currentAssigned)) {
+      return { success: false, error: { message: 'Unauthorized: level not assigned' } };
+    }
+
+    const clampedAccuracy = Math.max(0, Math.min(100, Number(params.accuracy) || 0));
+    const clampedScore = Math.max(0, Number(params.score) || 0);
+    const clampedTotalQuestions = Math.max(1, Math.floor(Number(params.totalQuestions) || 1));
+    const sanitizedTimeTaken = String(params.timeTaken ?? '00:00').slice(0, 32);
 
     const { error: insertError } = await supabase.from('game_sessions').insert([
       {
         progressor_id: params.progressorId,
         game_id: params.gameId,
-        level: Math.max(1, params.level),
+        level: levelNum,
         score: clampedScore,
         total_questions: clampedTotalQuestions,
         accuracy: clampedAccuracy,
-        time_taken: String(params.timeTaken)
+        time_taken: sanitizedTimeTaken
       }
     ]);
 
@@ -57,31 +79,13 @@ export async function submitGameSession(params: GameSessionParams) {
     }
 
     if (clampedAccuracy > 70) {
-      const primaryKey = `${params.gameId}-${params.level}`;
+      const primaryKey = `${params.gameId}-${levelNum}`;
 
       let alternateKey = '';
       if (params.gameId === 'sound-sync') {
-        alternateKey = `sound-synk-${params.level}`;
+        alternateKey = `sound-synk-${levelNum}`;
       } else if (params.gameId === 'sound-synk') {
-        alternateKey = `sound-sync-${params.level}`;
-      }
-
-      const { data: currentProfile, error: fetchError } = await supabase
-        .from('progressors')
-        .select('completed_levels')
-        .eq('id', params.progressorId)
-        .maybeSingle();
-
-      if (fetchError) {
-        console.error('Failed to fetch completed_levels for level unlock progression:', fetchError.message);
-        return { success: true, warning: 'Telemetry inserted, but completed_levels retrieval failed.' };
-      }
-
-      let currentCompleted: string[] = [];
-      if (currentProfile?.completed_levels) {
-        currentCompleted = Array.isArray(currentProfile.completed_levels)
-          ? currentProfile.completed_levels.map(String)
-          : [];
+        alternateKey = `sound-sync-${levelNum}`;
       }
 
       const nextCompleted = [...currentCompleted];

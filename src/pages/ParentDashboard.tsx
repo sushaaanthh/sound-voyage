@@ -4,6 +4,7 @@ import { LogOut, Clock, TrendingUp, MessageSquare, Star, Award, Target, Calendar
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
+import { clearVoyageSessionStorage } from '@/lib/security';
 import { toast } from 'sonner';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 
@@ -70,11 +71,13 @@ export default function ParentDashboard() {
   const handleLogoutConfirm = async () => {
     setShowLogoutModal(false);
     try {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'global' });
+      clearVoyageSessionStorage();
       toast.success('Logged out successfully');
       navigate('/');
     } catch (err) {
       console.error('Logout error:', err);
+      clearVoyageSessionStorage();
       toast.error('An error occurred during logout.');
       navigate('/');
     }
@@ -87,7 +90,22 @@ export default function ParentDashboard() {
       try {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) {
+          clearVoyageSessionStorage();
           toast.error('Authentication required. Please log in again.');
+          navigate('/');
+          return;
+        }
+
+        const { data: parentProfile, error: parentError } = await supabase
+          .from('parents')
+          .select('id')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (parentError || !parentProfile) {
+          await supabase.auth.signOut({ scope: 'local' });
+          clearVoyageSessionStorage();
+          toast.error('Access denied: Parent profile not found.');
           navigate('/');
           return;
         }
@@ -118,8 +136,14 @@ export default function ParentDashboard() {
 
         if (formattedChildren.length > 0) {
           const childInUrl = formattedChildren.find(c => c.id === progressorId);
+          if (progressorId && !childInUrl) {
+            navigate('/parent', { replace: true });
+          }
           setSelectedChild(childInUrl || formattedChildren[0]);
         } else {
+          if (progressorId) {
+            navigate('/parent', { replace: true });
+          }
           setSelectedChild(null);
         }
       } catch (err) {

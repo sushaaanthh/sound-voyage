@@ -10,6 +10,9 @@ import SoundTrail from '@/components/features/games/SoundTrail';
 import SoundSync from '@/components/features/games/SoundSync';
 import SoundSorter from '@/components/features/games/SoundSorter';
 import gameData from '@/data/gameData.json';
+import { supabase } from '@/lib/supabase';
+import { isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import { toast } from 'sonner';
 
 interface Card {
   id: number;
@@ -30,6 +33,49 @@ export default function GameScreen() {
   const [timeElapsed, setTimeElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState<{ show: boolean; correct: boolean } | null>(null);
   const [showQuitModal, setShowQuitModal] = useState(false);
+
+  // Server-backed level unlock & parameter guard (prevents URL-based bypass of practitioner gating)
+  useEffect(() => {
+    let active = true;
+    const levelNum = Number(level);
+    if (!gameId || !isValidGameId(gameId) || !Number.isInteger(levelNum) || levelNum < 1 || levelNum > 20) {
+      navigate('/', { replace: true });
+      return;
+    }
+
+    async function verifyLevelAccess() {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!active || !user) return;
+
+        const { data: profile } = await supabase
+          .from('progressors')
+          .select('id, completed_levels, assigned_levels')
+          .eq('auth_user_id', user.id)
+          .maybeSingle();
+
+        if (!active || !profile) return;
+
+        const completed = Array.isArray(profile.completed_levels) ? profile.completed_levels.map(String) : [];
+        const assigned = Array.isArray(profile.assigned_levels) ? profile.assigned_levels.map(String) : [];
+
+        if (!isLevelUnlockedForProgressor(gameId!, levelNum, completed, assigned)) {
+          if (levelNum >= 3) {
+            toast.error("A practitioner hasn't assigned you this level yet.");
+          }
+          navigate(`/progressor/${profile.id}`, { replace: true });
+        }
+      } catch (err) {
+        console.error('Level access verification failed:', err);
+      }
+    }
+
+    verifyLevelAccess();
+
+    return () => {
+      active = false;
+    };
+  }, [gameId, level, navigate]);
 
   // Dynamic Routing & Load for Phoneme Pop clinical module
   const gameLevels = (gameData as any)[gameId || ''];

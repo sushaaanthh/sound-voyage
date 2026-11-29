@@ -22,7 +22,7 @@ const GAME_MAX_LEVELS: Record<string, number> = {
 export default function ResultScreen() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { saveGameResult, awardBadgeToUser, earnedBadges } = useGameSession();
+  const { saveGameResult, awardBadgeToUser, earnedBadges, progressorId: contextProgressorId } = useGameSession();
 
   const state = location.state || {};
   const score = typeof state.score === 'number' ? state.score : 0;
@@ -35,7 +35,7 @@ export default function ResultScreen() {
   const timeTaken = typeof state.timeTaken === 'string' ? state.timeTaken : '00:00';
   const gameId = typeof state.gameId === 'string' ? state.gameId : 'phoneme-pop';
   const level = typeof state.level === 'number' ? state.level : 1;
-  const progressorId = typeof state.progressorId === 'string' ? state.progressorId : 'demo';
+  const progressorId = contextProgressorId || (typeof state.progressorId === 'string' ? state.progressorId : 'demo');
 
   const accuracy = typeof state.accuracyPercentage === 'number'
     ? state.accuracyPercentage

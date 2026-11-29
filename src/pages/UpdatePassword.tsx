@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { clearVoyageSessionStorage, validatePasswordStrength } from '@/lib/security';
 import { toast } from 'sonner';
 
 export default function UpdatePassword() {
@@ -10,8 +11,49 @@ export default function UpdatePassword() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  
+  const [isSessionVerified, setIsSessionVerified] = useState(false);
+
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session?.user) {
+        setIsSessionVerified(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsSessionVerified(false);
+      }
+    });
+
+    async function verifyRecoverySession() {
+      const hasUrlAuthParams =
+        window.location.search.includes('code=') ||
+        window.location.hash.includes('access_token=') ||
+        window.location.hash.includes('type=recovery');
+
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (!active) return;
+
+      if (!error && user) {
+        setIsSessionVerified(true);
+        return;
+      }
+
+      if (!hasUrlAuthParams) {
+        toast.error('Invalid or expired password reset link. Please request a new one.');
+        navigate('/');
+      }
+    }
+
+    verifyRecoverySession();
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,8 +63,9 @@ export default function UpdatePassword() {
       return;
     }
 
-    if (newPassword.length < 6) {
-      toast.error('Password must be at least 6 characters long.');
+    const strengthError = validatePasswordStrength(newPassword);
+    if (strengthError) {
+      toast.error(strengthError);
       return;
     }
 
@@ -33,6 +76,13 @@ export default function UpdatePassword() {
 
     setIsLoading(true);
     try {
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user || !isSessionVerified) {
+        toast.error('Invalid or expired password reset session. Please request a new link.');
+        navigate('/');
+        return;
+      }
+
       const { error } = await supabase.auth.updateUser({
         password: newPassword,
       });
@@ -40,6 +90,8 @@ export default function UpdatePassword() {
       if (error) {
         toast.error(error.message);
       } else {
+        await supabase.auth.signOut({ scope: 'global' });
+        clearVoyageSessionStorage();
         toast.success('Your password has been updated successfully. Please log in.');
         navigate('/');
       }

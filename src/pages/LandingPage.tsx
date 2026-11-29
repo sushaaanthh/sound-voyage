@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { Target, Route, Shuffle, Eye, EyeOff, X, ChevronDown } from 'lucide-react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
+import { clearVoyageSessionStorage, validatePasswordStrength, isValidEmail } from '@/lib/security';
 import { toast } from 'sonner';
 import TermsOfUse from '@/components/common/TermsOfUse';
 
@@ -58,9 +59,11 @@ export default function LandingPage() {
   const [signupChildAge, setSignupChildAge] = useState('');
   const [signupIsAdultCreating, setIsAdultCreating] = useState(false);
   const [signupParentEmail, setSignupParentEmail] = useState('');
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
+  const failedLoginRef = useRef<{ count: number; lockedUntil: number }>({ count: 0, lockedUntil: 0 });
 
   const navigate = useNavigate();
-  const { updateSession } = useGameSession();
+  const { updateSession, resetSession } = useGameSession();
 
   // Check for active session on mount
   useEffect(() => {
@@ -74,11 +77,19 @@ export default function LandingPage() {
           return;
         }
 
+        // Verify token validity with Supabase Auth server
+        const { data: { user }, error: userError } = await supabase.auth.getUser();
+        if (userError || !user) {
+          await supabase.auth.signOut({ scope: 'local' });
+          resetSession();
+          return;
+        }
+
         // Execute parallel check to determine role
         const [practitionerRes, parentRes, progressorRes] = await Promise.all([
-          supabase.from('practitioners').select('id').eq('auth_user_id', session.user.id).maybeSingle(),
-          supabase.from('parents').select('id').eq('id', session.user.id).maybeSingle(),
-          supabase.from('progressors').select('*').eq('auth_user_id', session.user.id).maybeSingle()
+          supabase.from('practitioners').select('id').eq('auth_user_id', user.id).maybeSingle(),
+          supabase.from('parents').select('id').eq('id', user.id).maybeSingle(),
+          supabase.from('progressors').select('*').eq('auth_user_id', user.id).maybeSingle()
         ]);
 
         if (!active) return;
@@ -99,7 +110,8 @@ export default function LandingPage() {
           navigate(`/progressor/${profile.id}`);
         } else {
           // Active session exists but has no matching database profile. Sign out to reset state.
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
+          resetSession();
         }
       } catch (err) {
         console.error('Error checking active session:', err);
@@ -111,7 +123,7 @@ export default function LandingPage() {
     return () => {
       active = false;
     };
-  }, [navigate, updateSession]);
+  }, [navigate, updateSession, resetSession]);
 
   // Clear signup error on role change
   useEffect(() => {
@@ -120,20 +132,38 @@ export default function LandingPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAuthSubmitting) return;
 
+    const now = Date.now();
+    if (failedLoginRef.current.lockedUntil > now) {
+      const waitSeconds = Math.ceil((failedLoginRef.current.lockedUntil - now) / 1000);
+      toast.error(`Too many login attempts. Please wait ${waitSeconds} seconds and try again.`);
+      return;
+    }
+
+    const recordFailedAttempt = () => {
+      const nextCount = failedLoginRef.current.count + 1;
+      failedLoginRef.current = {
+        count: nextCount,
+        lockedUntil: nextCount >= 5 ? Date.now() + 30_000 : 0,
+      };
+    };
+
+    setIsAuthSubmitting(true);
     try {
       if (selectedRole === 'parent' || selectedRole === 'practitioner') {
-        if (!loginEmail) {
+        if (!loginEmail || !isValidEmail(loginEmail)) {
           toast.error('Email Address is required.');
           return;
         }
 
         const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-          email: loginEmail,
+          email: loginEmail.trim(),
           password: password,
         });
 
         if (authError || !authData.user) {
+          recordFailedAttempt();
           toast.error(authError?.message || 'Login failed. Please check your credentials.');
           return;
         }
@@ -147,11 +177,14 @@ export default function LandingPage() {
             .maybeSingle();
 
           if (!practitionerData) {
+            recordFailedAttempt();
             toast.error('Access denied: Practitioner profile not found.');
-            await supabase.auth.signOut();
+            await supabase.auth.signOut({ scope: 'local' });
+            clearVoyageSessionStorage();
             return;
           }
 
+          failedLoginRef.current = { count: 0, lockedUntil: 0 };
           toast.success('Successfully logged in as Practitioner');
           navigate('/practitioner');
         } else {
@@ -163,11 +196,14 @@ export default function LandingPage() {
             .maybeSingle();
 
           if (!parentData) {
+            recordFailedAttempt();
             toast.error('Access denied: Parent profile not found.');
-            await supabase.auth.signOut();
+            await supabase.auth.signOut({ scope: 'local' });
+            clearVoyageSessionStorage();
             return;
           }
 
+          failedLoginRef.current = { count: 0, lockedUntil: 0 };
           toast.success('Successfully logged in as Parent');
           navigate('/parent');
         }
@@ -187,6 +223,7 @@ export default function LandingPage() {
         });
 
         if (authError || !authData.user) {
+          recordFailedAttempt();
           toast.error(authError?.message || 'Login failed. Please check your credentials.');
           return;
         }
@@ -199,11 +236,14 @@ export default function LandingPage() {
           .maybeSingle();
 
         if (!progressorProfile) {
+          recordFailedAttempt();
           toast.error('User profile not found in database.');
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
+          clearVoyageSessionStorage();
           return;
         }
 
+        failedLoginRef.current = { count: 0, lockedUntil: 0 };
         updateSession(
           progressorProfile.id,
           progressorProfile.name || '',
@@ -218,321 +258,335 @@ export default function LandingPage() {
     } catch (err) {
       console.error('Login error', err);
       toast.error('An unexpected error occurred during login.');
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAuthSubmitting) return;
 
-    // Isolated Practitioner Signup logic branch
-    if (selectedRole === 'practitioner') {
-      if (!signupPractitionerId) {
-        const errMsg = 'Practitioner ID is required.';
-        setSignupError(errMsg);
-        toast.error(errMsg);
-        return;
-      }
-
-      try {
-        // Step 1: Sign up in Supabase Auth
-        const { data: authData, error: authError } = await supabase.auth.signUp({
-          email: signupEmail,
-          password: signupPassword,
-          options: {
-            data: {
-              name: signupName,
-            }
-          }
-        });
-
-        if (authError || !authData.user) {
-          let msg = authError?.message || 'Failed to create account.';
-          if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('in use') || msg.toLowerCase().includes('exists')) {
-            msg = 'This email is already in use. Please log in or use a different email.';
-          }
-          toast.error(msg);
-          return;
-        }
-
-        if (authData.user.identities?.length === 0) {
-          toast.error('This email is already in use. Please log in or use a different email.');
-          return;
-        }
-
-        // Step 2: Insert profile into practitioners table
-        const { error: dbError } = await supabase.from('practitioners').insert([{
-          id: signupPractitionerId,
-          name: signupName,
-          email: signupEmail,
-          auth_user_id: authData.user.id
-        }]);
-
-        if (dbError) {
-          toast.error('Database profile insertion failed: ' + dbError.message);
-          return;
-        }
-
-        toast.success('Practitioner account created!');
-        setIsLoginModalOpen(false);
-        setShowSignUp(false);
-        setSignupError('');
-
-        // Clear fields
-        setSignupName('');
-        setSignupEmail('');
-        setSignupProgressorId('');
-        setSignupPassword('');
-        setSignupChildAge('');
-        setIsAdultCreating(false);
-        setSignupParentEmail('');
-
-        // Route to PractitionerDashboard
-        navigate('/practitioner');
-      } catch (err: any) {
-        console.error('Practitioner signup error:', err);
-        toast.error('An unexpected error occurred during practitioner registration: ' + (err.message || err));
-      }
+    if (!signupName.trim()) {
+      toast.error('Full Name is required.');
       return;
     }
 
-    // Isolated Parent Signup logic branch
-    if (selectedRole === 'parent') {
-      try {
-        // Step 1: Sign up in Supabase Auth
-        const { data: authData, error: authError } = await supabase.auth.signUp({
-          email: signupEmail,
-          password: signupPassword,
-          options: {
-            data: {
-              name: signupName,
+    if (!isValidEmail(signupEmail)) {
+      toast.error('Please enter a valid email address.');
+      return;
+    }
+
+    const passwordError = validatePasswordStrength(signupPassword);
+    if (passwordError) {
+      setSignupError(passwordError);
+      toast.error(passwordError);
+      return;
+    }
+
+    setIsAuthSubmitting(true);
+    try {
+      // Isolated Practitioner Signup logic branch
+      if (selectedRole === 'practitioner') {
+        if (!signupPractitionerId.trim()) {
+          const errMsg = 'Practitioner ID is required.';
+          setSignupError(errMsg);
+          toast.error(errMsg);
+          return;
+        }
+
+        try {
+          // Step 1: Sign up in Supabase Auth
+          const { data: authData, error: authError } = await supabase.auth.signUp({
+            email: signupEmail.trim(),
+            password: signupPassword,
+            options: {
+              data: {
+                name: signupName.trim(),
+              }
             }
+          });
+
+          if (authError || !authData.user) {
+            let msg = authError?.message || 'Failed to create account.';
+            if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('in use') || msg.toLowerCase().includes('exists')) {
+              msg = 'This email is already in use. Please log in or use a different email.';
+            }
+            toast.error(msg);
+            return;
           }
-        });
 
-        if (authError || !authData.user) {
-          let msg = authError?.message || 'Failed to create account.';
-          if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('in use') || msg.toLowerCase().includes('exists')) {
-            msg = 'This email is already in use. Please log in or use a different email.';
+          if (authData.user.identities?.length === 0) {
+            toast.error('This email is already in use. Please log in or use a different email.');
+            return;
           }
-          toast.error(msg);
-          return;
+
+          // Step 2: Insert profile into practitioners table
+          const { error: dbError } = await supabase.from('practitioners').insert([{
+            id: signupPractitionerId.trim(),
+            name: signupName.trim(),
+            email: signupEmail.trim(),
+            auth_user_id: authData.user.id
+          }]);
+
+          if (dbError) {
+            await supabase.auth.signOut({ scope: 'local' });
+            clearVoyageSessionStorage();
+            toast.error('Database profile insertion failed: ' + dbError.message);
+            return;
+          }
+
+          toast.success('Practitioner account created!');
+          setIsLoginModalOpen(false);
+          setShowSignUp(false);
+          setSignupError('');
+
+          // Clear fields
+          setSignupName('');
+          setSignupEmail('');
+          setSignupProgressorId('');
+          setSignupPassword('');
+          setSignupChildAge('');
+          setIsAdultCreating(false);
+          setSignupParentEmail('');
+
+          // Route to PractitionerDashboard
+          navigate('/practitioner');
+        } catch (err: any) {
+          console.error('Practitioner signup error:', err);
+          toast.error('An unexpected error occurred during practitioner registration: ' + (err.message || err));
         }
+        return;
+      }
 
-        if (authData.user.identities?.length === 0) {
-          toast.error('This email is already in use. Please log in or use a different email.');
-          return;
-        }
+      // Isolated Parent Signup logic branch
+      if (selectedRole === 'parent') {
+        try {
+          // Step 1: Sign up in Supabase Auth
+          const { data: authData, error: authError } = await supabase.auth.signUp({
+            email: signupEmail.trim(),
+            password: signupPassword,
+            options: {
+              data: {
+                name: signupName.trim(),
+              }
+            }
+          });
 
-        // Step 2: Insert profile into parents table
-        const { error: dbError } = await supabase.from('parents').insert([{
-          id: authData.user.id,
-          name: signupName,
-          email: signupEmail
-        }]);
+          if (authError || !authData.user) {
+            let msg = authError?.message || 'Failed to create account.';
+            if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('in use') || msg.toLowerCase().includes('exists')) {
+              msg = 'This email is already in use. Please log in or use a different email.';
+            }
+            toast.error(msg);
+            return;
+          }
 
-        if (dbError) {
-          toast.error('Database profile insertion failed: ' + dbError.message);
-          return;
-        }
+          if (authData.user.identities?.length === 0) {
+            toast.error('This email is already in use. Please log in or use a different email.');
+            return;
+          }
 
-        // Step 3: Auto-link child Progressor (optional)
-        if (signupChildId.trim()) {
-          const childId = signupChildId.trim();
-          try {
-            const { error: linkError } = await supabase
-              .from('progressors')
-              .update({ parent_id: authData.user.id })
-              .eq('id', childId);
+          // Step 2: Insert profile into parents table
+          const { error: dbError } = await supabase.from('parents').insert([{
+            id: authData.user.id,
+            name: signupName.trim(),
+            email: signupEmail.trim()
+          }]);
 
-            if (linkError) {
-              console.error('Failed to auto-link child Progressor on parent signup:', linkError.message);
+          if (dbError) {
+            await supabase.auth.signOut({ scope: 'local' });
+            clearVoyageSessionStorage();
+            toast.error('Database profile insertion failed: ' + dbError.message);
+            return;
+          }
+
+          // Step 3: Verified auto-link child Progressor via atomic RPC (optional)
+          if (signupChildId.trim()) {
+            const childId = signupChildId.trim();
+            try {
+              const { error: linkError } = await supabase.rpc('link_child_to_parent', {
+                p_progressor_id: childId,
+              });
+
+              if (linkError) {
+                console.error('Failed to auto-link child Progressor on parent signup:', linkError.message);
+                toast.warning('Account created, but could not link child ID. You can link manually from the dashboard.');
+              } else {
+                toast.success('Child account successfully linked!');
+              }
+            } catch (linkErr) {
+              console.error('Failed to auto-link child Progressor on parent signup:', linkErr);
               toast.warning('Account created, but could not link child ID. You can link manually from the dashboard.');
-            } else {
-              toast.success('Child account successfully linked!');
             }
-          } catch (linkErr) {
-            console.error('Failed to auto-link child Progressor on parent signup:', linkErr);
-            toast.warning('Account created, but could not link child ID. You can link manually from the dashboard.');
           }
+
+          toast.success('Parent account successfully created!');
+          setShowSignUp(false);
+          setSignupError('');
+
+          // Clear fields
+          setSignupName('');
+          setSignupEmail('');
+          setSignupPassword('');
+          setSignupChildId('');
+
+          navigate('/parent');
+        } catch (err: any) {
+          console.error('Parent signup error:', err);
+          toast.error('An unexpected error occurred during parent registration: ' + (err.message || err));
+        }
+        return;
+      }
+
+      // Validate role-specific IDs for progressor registration
+      if (selectedRole === 'progressor') {
+        const trimmedProgressorId = signupProgressorId.trim();
+        if (!trimmedProgressorId) {
+          const errMsg = 'Progressor ID is required.';
+          setSignupError(errMsg);
+          toast.error(errMsg);
+          return;
         }
 
-        toast.success('Parent account successfully created!');
-        setShowSignUp(false);
-        setSignupError('');
+        if (!signupIsAdultCreating) {
+          const errMsg = 'You must confirm you are a parent, guardian, or clinician creating this account for a child.';
+          setSignupError(errMsg);
+          toast.error(errMsg);
+          return;
+        }
 
-        // Clear fields
-        setSignupName('');
-        setSignupEmail('');
-        setSignupPassword('');
-        setSignupChildId('');
+        const childAge = parseInt(signupChildAge, 10);
+        if (isNaN(childAge) || childAge <= 0 || childAge > 120) {
+          const errMsg = 'Please enter a valid age for the child.';
+          setSignupError(errMsg);
+          toast.error(errMsg);
+          return;
+        }
 
-        navigate('/parent');
-      } catch (err: any) {
-        console.error('Parent signup error:', err);
-        toast.error('An unexpected error occurred during parent registration: ' + (err.message || err));
+        if (childAge < 13 && !signupParentEmail.trim()) {
+          const errMsg = 'Children under 13 require a parent or guardian email for COPPA compliance.';
+          setSignupError(errMsg);
+          toast.error(errMsg);
+          return;
+        }
+
+        if (childAge < 13 && !isValidEmail(signupParentEmail)) {
+          const errMsg = 'Please enter a valid parent or guardian email address.';
+          setSignupError(errMsg);
+          toast.error(errMsg);
+          return;
+        }
+
+        try {
+          // 1. Check Progressor ID availability via narrowly scoped RPC (returns booleans only, no PII)
+          const { data: availability, error: availabilityError } = await supabase.rpc(
+            'check_progressor_id_availability',
+            { p_id: trimmedProgressorId }
+          );
+
+          // 2. If it does not exist, show error: "Invalid ID. Please check with your Practitioner."
+          if (availabilityError || !availability?.exists) {
+            const errMsg = 'Invalid ID. Please check with your Practitioner.';
+            setSignupError(errMsg);
+            toast.error(errMsg);
+            return;
+          }
+
+          // 3. If it exists and is already claimed, show error: "This ID is already registered."
+          if (availability.is_claimed) {
+            const errMsg = 'This ID is already registered.';
+            setSignupError(errMsg);
+            toast.error(errMsg);
+            return;
+          }
+        } catch (err) {
+          console.error('Validation error', err);
+          toast.error('An unexpected error occurred during validation.');
+          return;
+        }
       }
-      return;
-    }
 
-
-    // Validate role-specific IDs before signing up for non-practitioner roles (only progressor here)
-    if (selectedRole === 'progressor') {
-      if (!signupProgressorId) {
-        const errMsg = 'Progressor ID is required.';
-        setSignupError(errMsg);
-        toast.error(errMsg);
-        return;
-      }
-
-      if (!signupIsAdultCreating) {
-        const errMsg = 'You must confirm you are a parent, guardian, or clinician creating this account for a child.';
-        setSignupError(errMsg);
-        toast.error(errMsg);
-        return;
-      }
-
-      const childAge = parseInt(signupChildAge, 10);
-      if (isNaN(childAge) || childAge <= 0 || childAge > 120) {
-        const errMsg = 'Please enter a valid age for the child.';
-        setSignupError(errMsg);
-        toast.error(errMsg);
-        return;
-      }
-
-      if (childAge < 13 && !signupParentEmail.trim()) {
-        const errMsg = 'Children under 13 require a parent or guardian email for COPPA compliance.';
-        setSignupError(errMsg);
-        toast.error(errMsg);
-        return;
-      }
-
-      if (childAge < 13 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signupParentEmail.trim())) {
-        const errMsg = 'Please enter a valid parent or guardian email address.';
-        setSignupError(errMsg);
-        toast.error(errMsg);
-        return;
-      }
-
+      // Core Sign-up process for progressor
       try {
-        // 1. Query the progressors table for the provided progressorId.
-        const { data: progressorData, error: progressorError } = await supabase
-          .from('progressors')
-          .select('*')
-          .eq('id', signupProgressorId)
-          .maybeSingle();
+        const trimmedProgressorId = signupProgressorId.trim();
+        let emailToRegister = signupEmail.trim();
+        if (selectedRole === 'progressor') {
+          const cleanId = trimmedProgressorId.replace(/\s+/g, '').toLowerCase();
+          emailToRegister = `${cleanId}@student.soundvoyage.local`;
+        }
 
-        // 2. If it does not exist, throw an error: "Invalid ID. Please check with your Practitioner."
-        if (progressorError || !progressorData) {
-          const errMsg = 'Invalid ID. Please check with your Practitioner.';
-          setSignupError(errMsg);
-          toast.error(errMsg);
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+          email: emailToRegister,
+          password: signupPassword,
+          options: {
+            data: {
+              name: signupName.trim(),
+            }
+          }
+        });
+
+        if (signUpError || !signUpData.user) {
+          let msg = signUpError?.message || 'Failed to create account.';
+          if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('in use') || msg.toLowerCase().includes('exists')) {
+            msg = 'This email is already in use. Please log in or use a different email.';
+          }
+          toast.error(msg);
           return;
         }
 
-        // 3. If it exists but auth_user_id is NOT null, throw an error: "This ID is already registered."
-        if (progressorData.auth_user_id !== null) {
-          const errMsg = 'This ID is already registered.';
-          setSignupError(errMsg);
-          toast.error(errMsg);
+        if (signUpData.user.identities?.length === 0) {
+          toast.error('This email is already in use. Please log in or use a different email.');
           return;
+        }
+
+        if (selectedRole === 'progressor') {
+          // Atomically claim Progressor ID in database to prevent concurrent double-claiming and mass assignment
+          const { error: claimError } = await supabase.rpc('claim_progressor_id', {
+            p_id: trimmedProgressorId,
+            p_name: signupName.trim(),
+            p_assigned_email: signupEmail.trim(),
+            p_age: parseInt(signupChildAge, 10) || 0,
+            p_parent_email: signupParentEmail.trim() || null,
+          });
+
+          if (claimError) {
+            await supabase.auth.signOut({ scope: 'local' });
+            clearVoyageSessionStorage();
+            toast.error('Account created, but failed to link profile: ' + claimError.message);
+            return;
+          }
+
+          await supabase.auth.signOut({ scope: 'local' });
+          clearVoyageSessionStorage();
+
+          toast.success('Account successfully created. Please log in.');
+          setShowSignUp(false);
+          setSignupError('');
+
+          // Clear fields
+          setSignupName('');
+          setSignupEmail('');
+          setSignupProgressorId('');
+          setSignupPassword('');
+          setSignupChildAge('');
+          setIsAdultCreating(false);
+          setSignupParentEmail('');
+        } else {
+          toast.success('Account successfully created. Please log in.');
+          setShowSignUp(false);
+          setSignupError('');
+
+          setSignupName('');
+          setSignupEmail('');
+          setSignupPassword('');
         }
       } catch (err) {
-        console.error('Validation error', err);
-        toast.error('An unexpected error occurred during validation.');
-        return;
+        console.error('Sign-up error', err);
+        toast.error('An unexpected error occurred during registration.');
       }
-    }
-
-    // Core Sign-up process for progressor/parent
-    try {
-      let emailToRegister = signupEmail;
-      if (selectedRole === 'progressor') {
-        const cleanId = signupProgressorId.trim().replace(/\s+/g, '').toLowerCase();
-        emailToRegister = `${cleanId}@student.soundvoyage.local`;
-      }
-
-      // Allow the standard supabase.auth.signUp() function to run for non-practitioners.
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-        email: emailToRegister,
-        password: signupPassword,
-        options: {
-          data: {
-            name: signupName,
-          }
-        }
-      });
-
-      if (signUpError || !signUpData.user) {
-        let msg = signUpError?.message || 'Failed to create account.';
-        if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('in use') || msg.toLowerCase().includes('exists')) {
-          msg = 'This email is already in use. Please log in or use a different email.';
-        }
-        toast.error(msg);
-        return;
-      }
-
-      // Check if user identity was created (handles duplicate signup with email confirmation configuration)
-      if (signUpData.user.identities?.length === 0) {
-        toast.error('This email is already in use. Please log in or use a different email.');
-        return;
-      }
-
-      if (selectedRole === 'progressor') {
-        // Keep the existing supabase.from('progressors') logic
-        const { error: updateError } = await supabase
-          .from('progressors')
-          .update({
-            auth_user_id: signUpData.user.id,
-            name: signupName,
-            assigned_email: signupEmail,
-            is_claimed: true,
-            age: parseInt(signupChildAge, 10) || 0,
-            parent_email: signupParentEmail.trim() || null
-          })
-          .eq('id', signupProgressorId);
-
-        if (updateError) {
-          toast.error('Account created, but failed to link profile: ' + updateError.message);
-          return;
-        }
-
-        // Update progressor_ids for database consistency
-        await supabase
-          .from('progressor_ids')
-          .update({
-            is_claimed: true,
-            auth_user_id: signUpData.user.id,
-            assigned_email: signupEmail,
-            parent_email: signupParentEmail.trim() || null
-          })
-          .eq('id', signupProgressorId);
-
-        toast.success('Account successfully created. Please log in.');
-        setShowSignUp(false);
-        setSignupError('');
-
-        // Clear fields
-        setSignupName('');
-        setSignupEmail('');
-        setSignupProgressorId('');
-        setSignupPassword('');
-        setSignupChildAge('');
-        setIsAdultCreating(false);
-        setSignupParentEmail('');
-      } else {
-        // Fallback: standard signUp already run, success toast and state reset
-        toast.success('Account successfully created. Please log in.');
-        setShowSignUp(false);
-        setSignupError('');
-
-        // Clear fields
-        setSignupName('');
-        setSignupEmail('');
-        setSignupPassword('');
-      }
-    } catch (err) {
-      console.error('Sign-up error', err);
-      toast.error('An unexpected error occurred during registration.');
+    } finally {
+      setIsAuthSubmitting(false);
     }
   };
 

@@ -95,9 +95,17 @@ async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?
 
 async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: string): Promise<string> {
   const proxyUrl = import.meta.env.VITE_TTS_PROXY_URL!;
+  const { supabase } = await import('./supabase');
+  const { data: { session } } = await supabase.auth.getSession();
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (session?.access_token) {
+    headers['Authorization'] = `Bearer ${session.access_token}`;
+  }
+
   const response = await fetch(proxyUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ text, isPhoneme, contentType }),
   });
 
