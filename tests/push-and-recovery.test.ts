@@ -281,3 +281,72 @@ test('Service worker and password recovery enforce open-redirect and proxy-email
   assert.ok(updatePwdSrc.includes("searchParams.has('error')"));
   assert.ok(updatePwdSrc.includes("signOut({ scope: 'global' })"));
 });
+
+test('Push dispatcher deduplicates endpoints within batch and retries transient 503 once', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const JWT_PRAC = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1aWQtcHJhYy1yZXRyeSJ9.sig';
+
+  const ua = crypto.createECDH('prime256v1');
+  ua.generateKeys();
+  const duplicateEndpoint = 'https://fcm.googleapis.com/fcm/send/retry-device';
+  const subRow = {
+    subscription_id: 'sub-retry-1',
+    recipient_user_id: 'uid-child-1',
+    recipient_role: 'progressor',
+    endpoint: duplicateEndpoint,
+    p256dh: ua.getPublicKey().toString('base64url'),
+    auth: crypto.randomBytes(16).toString('base64url'),
+  };
+
+  let pushPosts = 0;
+
+  globalThis.fetch = (async (url: any, _init?: any) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) {
+      return new Response(JSON.stringify({ id: 'uid-prac-retry' }), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/consume_api_rate_limit')) {
+      return new Response(JSON.stringify({ allowed: true, count: 1, retry_after_sec: 60 }), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/get_public_platform_config')) {
+      return new Response(JSON.stringify({ push_notifications_enabled: true }), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/check_push_dedup')) {
+      return new Response(JSON.stringify(false), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/get_authorized_push_targets')) {
+      // Return duplicate rows for same endpoint to verify per-batch deduplication
+      return new Response(JSON.stringify([subRow, { ...subRow, subscription_id: 'sub-retry-dup' }]), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/record_push_delivery_log') || u.includes('/rest/v1/rpc/record_api_telemetry_event')) {
+      return new Response('null', { status: 200 });
+    }
+    if (u === duplicateEndpoint) {
+      pushPosts += 1;
+      return new Response('', { status: pushPosts === 1 ? 503 : 201 });
+    }
+    return new Response('{}', { status: 500 });
+  }) as typeof fetch;
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const res = createMockRes();
+  await sendHandler(
+    {
+      method: 'POST',
+      headers: {
+        origin: 'https://sound-voyage-app.vercel.app',
+        authorization: `Bearer ${JWT_PRAC}`,
+        'content-type': 'application/json',
+      },
+      body: { eventType: 'assignment_updated', progressorId: 'PRG-RETRY1' },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.sent, 1);
+  assert.equal(pushPosts, 2, 'Deduplicated duplicate endpoint row and retried once after transient 503');
+});

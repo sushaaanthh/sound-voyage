@@ -8,7 +8,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_DB_URL;
+const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_DB_URL || process.env.DB_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const adminEmail = 'sushanthsapare@gmail.com';
 
@@ -27,7 +27,23 @@ async function main() {
     console.error('Provisioning failed:', error.message);
     process.exit(1);
   }
-  console.log(`Provisioning result for ${adminEmail}:`, data);
+
+  if (data?.already_exists) {
+    console.log(
+      `Provisioning skipped: administrator record for ${adminEmail} already exists (admin_id=${data.admin_id}, active=${data.is_active}). Existing records are never overwritten.`
+    );
+    return;
+  }
+
+  if (!data?.provisioned) {
+    console.error(`Provisioning incomplete for ${adminEmail}: ${data?.reason || 'unknown reason'}`);
+    process.exit(1);
+  }
+
+  console.log(`Initial administrator provisioned successfully for ${adminEmail} (admin_id=${data.admin_id}).`);
 }
 
-main();
+main().catch((err) => {
+  console.error('Unexpected provisioning error:', err instanceof Error ? err.message : 'unknown error');
+  process.exit(1);
+});

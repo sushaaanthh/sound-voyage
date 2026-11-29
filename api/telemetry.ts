@@ -1,12 +1,40 @@
 import crypto from 'node:crypto';
 
 const APP_ORIGIN = process.env.APP_ORIGIN || '';
+const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_SEC = 60;
 const RATE_LIMIT_MAX_EVENTS = 30;
 const ALLOWED_KEYS = new Set(['source', 'name', 'message', 'route', 'kind']);
 const ALLOWED_KINDS = new Set(['runtime_error', 'unhandled_rejection', 'api_error', 'db_error', 'auth_error']);
 
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+
+async function checkUpstashTelemetryLimit(key: string): Promise<boolean | null> {
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
+  try {
+    const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
+    const resp = await fetch(`${baseUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', `rl:telemetry:${key}`],
+        ['EXPIRE', `rl:telemetry:${key}`, RATE_LIMIT_WINDOW_SEC, 'NX'],
+      ]),
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!resp.ok) return null;
+    const results = await resp.json();
+    const count = Number(results?.[0]?.result ?? 0);
+    return Number.isFinite(count) && count > 0 ? count <= RATE_LIMIT_MAX_EVENTS : null;
+  } catch {
+    return null;
+  }
+}
 
 function checkMemoryRateLimit(key: string): boolean {
   const now = Date.now();
@@ -81,7 +109,12 @@ function scrubSensitive(value: unknown, maxLen: number): string {
 }
 
 export default async function handler(req: any, res: any) {
-  const requestId = crypto.randomUUID().slice(0, 8);
+  const startedAt = Date.now();
+  const requestId =
+    typeof req.headers?.['x-request-id'] === 'string' && req.headers['x-request-id'].trim()
+      ? req.headers['x-request-id'].trim().slice(0, 32)
+      : crypto.randomUUID().slice(0, 8);
+  res.setHeader('X-Request-Id', requestId);
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store');
@@ -108,7 +141,9 @@ export default async function handler(req: any, res: any) {
   }
 
   const clientIp = getTrustedClientIp(req);
-  if (!checkMemoryRateLimit(`telemetry:${clientIp}`)) {
+  const sharedAllowed = await checkUpstashTelemetryLimit(clientIp);
+  const allowed = sharedAllowed !== null ? sharedAllowed : checkMemoryRateLimit(`telemetry:${clientIp}`);
+  if (!allowed) {
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
 
@@ -140,6 +175,7 @@ export default async function handler(req: any, res: any) {
   console.error(
     JSON.stringify({
       ts: new Date().toISOString(),
+      endpoint: '/api/telemetry',
       service: 'client-telemetry',
       requestId,
       kind,
@@ -147,6 +183,8 @@ export default async function handler(req: any, res: any) {
       name,
       message,
       route,
+      status: 202,
+      durationMs: Date.now() - startedAt,
     })
   );
 

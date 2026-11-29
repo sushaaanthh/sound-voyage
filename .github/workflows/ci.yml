@@ -5,6 +5,7 @@ on:
     branches: [main, staging]
   pull_request:
     branches: [main, staging]
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -24,13 +25,24 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
-      - name: Install dependencies
+      - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
       - name: Dependency vulnerability audit
         run: pnpm audit --audit-level=high
 
-      - name: TypeScript typecheck (frontend & serverless APIs)
+      - name: Repository secret & .env tracking scan
+        run: |
+          if git ls-files .env .env.* | grep -vq '^\.env\.example$'; then
+            echo "ERROR: Tracked .env file detected in repository!"
+            exit 1
+          fi
+          if git grep -nE 'AIzaSy[0-9A-Za-z_-]{15}|eyJhbGciOi[0-9A-Za-z_-]{20}\.[0-9A-Za-z_-]{10}|SUPABASE_SERVICE_ROLE_KEY=[^[:space:]]|AZURE_SPEECH_KEY=[^[:space:]]|VAPID_PRIVATE_KEY=[^[:space:]]' -- ':!.env.example' ':!tests/'; then
+            echo "ERROR: Potential hardcoded secret detected in tracked source!"
+            exit 1
+          fi
+
+      - name: TypeScript typecheck (frontend & strict serverless APIs)
         run: |
           pnpm exec tsc --noEmit
           pnpm exec tsc --noEmit --ignoreConfig --target es2022 --module nodenext --moduleResolution nodenext --skipLibCheck --strict --types node api/gemini.ts api/tts.ts api/health.ts api/telemetry.ts api/push/vapid-public-key.ts api/push/subscribe.ts api/push/send.ts "api/admin/[action].ts"
@@ -38,5 +50,37 @@ jobs:
       - name: Production build
         run: pnpm run build
 
-      - name: Automated unit, API, security & workflow tests
+      - name: Unit, API failure simulation, security & migration tests
         run: pnpm test
+
+  staging-integration:
+    needs: verify
+    # Guard against pull requests (including forks) ever accessing staging secrets or running destructive DB tests
+    if: github.event_name != 'pull_request' && vars.STAGING_INTEGRATION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Run live Supabase staging integration tests
+        env:
+          STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          STAGING_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+          STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          PRODUCTION_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
+        run: pnpm run test:integration

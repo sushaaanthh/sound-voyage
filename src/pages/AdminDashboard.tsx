@@ -187,8 +187,15 @@ interface SystemHealthData {
     authFailures24h: number;
     accessDenials24h: number;
     clientErrors24h: number;
+    pushSent24h?: number;
     pushFailures24h: number;
     pushExpired7d: number;
+    geminiCalls24h?: number;
+    geminiErrors24h?: number;
+    ttsCalls24h?: number;
+    ttsErrors24h?: number;
+    rateLimited24h?: number;
+    serverErrors24h?: number;
   } | null;
   externalLogDrainConnected: boolean;
   geminiUsageStatus: string;
@@ -559,7 +566,7 @@ export default function AdminDashboard() {
   ) => {
     setDeleteSubmitting(true);
     try {
-      const res = await adminFetch<{ authUserDeleted?: boolean; deleted?: boolean }>('users', {
+      const res = await adminFetch<{ authAccountRemoved?: boolean | null; deleted?: boolean }>('users', {
         method: 'POST',
         body: JSON.stringify({
           action,
@@ -572,7 +579,7 @@ export default function AdminDashboard() {
       else if (action === 'approve') toast.success('Deletion approved. Ready for final confirmation.');
       else if (action === 'execute') {
         toast.success(
-          res.authUserDeleted
+          res.authAccountRemoved
             ? 'User account and data deleted.'
             : 'User records deleted.'
         );
@@ -1603,14 +1610,28 @@ export default function AdminDashboard() {
                 </div>
 
                 {healthData.metrics && (
-                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <div className="bg-card border border-border rounded-[2rem] p-5">
+                      <p className="text-xs font-bold uppercase text-muted-foreground">Gemini Calls (24h)</p>
+                      <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.geminiCalls24h ?? 0}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{healthData.metrics.geminiErrors24h ?? 0} errors</p>
+                    </div>
+                    <div className="bg-card border border-border rounded-[2rem] p-5">
+                      <p className="text-xs font-bold uppercase text-muted-foreground">Azure TTS Calls (24h)</p>
+                      <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.ttsCalls24h ?? 0}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{healthData.metrics.ttsErrors24h ?? 0} errors</p>
+                    </div>
+                    <div className="bg-card border border-border rounded-[2rem] p-5">
+                      <p className="text-xs font-bold uppercase text-muted-foreground">Rate-Limited (24h)</p>
+                      <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.rateLimited24h ?? 0}</p>
+                    </div>
+                    <div className="bg-card border border-border rounded-[2rem] p-5">
+                      <p className="text-xs font-bold uppercase text-muted-foreground">API Server Errors (24h)</p>
+                      <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.serverErrors24h ?? 0}</p>
+                    </div>
                     <div className="bg-card border border-border rounded-[2rem] p-5">
                       <p className="text-xs font-bold uppercase text-muted-foreground">Failed Sign-Ins (24h)</p>
                       <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.authFailures24h}</p>
-                    </div>
-                    <div className="bg-card border border-border rounded-[2rem] p-5">
-                      <p className="text-xs font-bold uppercase text-muted-foreground">Denied Requests (24h)</p>
-                      <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.accessDenials24h}</p>
                     </div>
                     <div className="bg-card border border-border rounded-[2rem] p-5">
                       <p className="text-xs font-bold uppercase text-muted-foreground">Client Errors (24h)</p>
@@ -1619,6 +1640,7 @@ export default function AdminDashboard() {
                     <div className="bg-card border border-border rounded-[2rem] p-5">
                       <p className="text-xs font-bold uppercase text-muted-foreground">Push Failures (24h)</p>
                       <p className="text-2xl font-bold font-headline mt-2">{healthData.metrics.pushFailures24h}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{healthData.metrics.pushSent24h ?? 0} sent</p>
                     </div>
                     <div className="bg-card border border-border rounded-[2rem] p-5">
                       <p className="text-xs font-bold uppercase text-muted-foreground">Expired Push (7d)</p>

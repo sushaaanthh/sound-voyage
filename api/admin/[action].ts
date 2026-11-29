@@ -12,6 +12,9 @@ const RATE_LIMIT_WINDOW_SEC = 60;
 const RATE_LIMIT_MAX_REQUESTS = 120;
 const AUTH_TIMEOUT_MS = 5000;
 const PUSH_TIMEOUT_MS = 8000;
+const PUSH_CONCURRENCY = 8;
+const PUSH_MAX_BATCH = 250;
+const PUSH_BATCH_DEADLINE_MS = 18000;
 
 const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
@@ -66,7 +69,53 @@ async function checkUpstashRateLimit(key: string): Promise<{ allowed: boolean; c
   }
 }
 
-async function checkAdminRateLimit(userId: string, client: ReturnType<typeof createClient<any>>) {
+function isProductionStrictRateLimit(): boolean {
+  return process.env.VERCEL_ENV === 'production' || process.env.ENFORCE_SHARED_RATE_LIMIT === 'true';
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let index = 0;
+  const count = Math.min(concurrency, items.length);
+  const runners = Array.from({ length: count }, async () => {
+    while (index < items.length) {
+      const currentIndex = index++;
+      await worker(items[currentIndex]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function recordAdminApiTelemetry(
+  client: ReturnType<typeof createClient<any>>,
+  outcome: 'success' | 'error' | 'rate_limited',
+  statusCode: number,
+  durationMs: number,
+  requestId: string,
+  errorCode?: string
+): Promise<void> {
+  try {
+    await client.rpc('record_api_telemetry_event', {
+      p_service: 'admin',
+      p_outcome: outcome,
+      p_status_code: statusCode,
+      p_duration_ms: durationMs,
+      p_error_code: errorCode ?? null,
+      p_request_id: requestId,
+    });
+  } catch {
+    // Non-fatal telemetry failure
+  }
+}
+
+async function checkAdminRateLimit(
+  userId: string,
+  client: ReturnType<typeof createClient<any>>
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
   const upstash = await checkUpstashRateLimit(`rl:admin:user:${userId}`);
   if (upstash) return upstash;
   try {
@@ -83,7 +132,10 @@ async function checkAdminRateLimit(userId: string, client: ReturnType<typeof cre
       };
     }
   } catch {
-    // Fall back to local limiter
+    // Check strict production policy before local fallback
+  }
+  if (isProductionStrictRateLimit()) {
+    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
   }
   return checkMemoryRateLimit(`admin:${userId}`);
 }
@@ -229,7 +281,12 @@ function getConfigSummary() {
 }
 
 export default async function handler(req: any, res: any) {
-  const requestId = crypto.randomUUID().slice(0, 8);
+  const startedAt = Date.now();
+  const requestId =
+    typeof req.headers?.['x-request-id'] === 'string' && req.headers['x-request-id'].trim()
+      ? req.headers['x-request-id'].trim().slice(0, 32)
+      : crypto.randomUUID().slice(0, 8);
+  res.setHeader('X-Request-Id', requestId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Vary', 'Origin');
@@ -279,8 +336,14 @@ export default async function handler(req: any, res: any) {
   const limit = await checkAdminRateLimit(user.id, client);
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
+  if (limit.unavailable) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: `/api/admin/${action}`, service: 'admin', event: 'rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
+    return res.status(503).json({ error: 'Rate limiting service temporarily unavailable' });
+  }
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
+    await recordAdminApiTelemetry(client, 'rate_limited', 429, Date.now() - startedAt, requestId);
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: `/api/admin/${action}`, service: 'admin', event: 'rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
 
@@ -294,10 +357,11 @@ export default async function handler(req: any, res: any) {
       p_target_id: action,
       p_metadata: { requestId },
     });
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: `/api/admin/${action}`, service: 'admin', event: 'access_denied', requestId, status: 403, durationMs: Date.now() - startedAt }));
     return res.status(403).json({ error: 'Administrator privileges required' });
   }
 
-  const currentAal = getTokenAal(token);
+  const currentAal = typeof adminSession.aal === 'string' ? adminSession.aal : getTokenAal(token);
   const mfaRequired = Boolean(adminSession.mfa_enforced) && currentAal !== 'aal2';
 
   if (action === 'session' && req.method === 'GET') {
@@ -398,31 +462,91 @@ export default async function handler(req: any, res: any) {
       if (!body || !['request', 'approve', 'execute'].includes(body.action)) {
         return res.status(400).json({ error: 'Invalid deletion workflow payload' });
       }
+      const role = String(body.role || '');
+      const targetId = String(body.targetId || '');
+      const confirmId = typeof body.confirmId === 'string' ? body.confirmId : null;
+
+      if (body.action === 'execute') {
+        const { data: preflight, error: preErr } = await client.rpc('admin_preflight_account_deletion', {
+          p_role: role,
+          p_target_id: targetId,
+          p_confirm_id: confirmId,
+        });
+        if (preErr) {
+          return res.status(400).json({ error: preErr.message || 'Account deletion validation failed' });
+        }
+        if (preflight?.already_deleted) {
+          return res.status(200).json({ success: true, deleted: true, idempotent: true, authAccountRemoved: true });
+        }
+
+        const authUid = typeof preflight?.auth_user_id === 'string' ? preflight.auth_user_id : null;
+        let authUserDeleted = false;
+        if (authUid) {
+          if (!serviceRoleKey) {
+            return res.status(503).json({
+              error: 'Server administration credentials are required to delete authentication accounts. No records were modified.',
+            });
+          }
+          try {
+            const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
+              auth: { persistSession: false, autoRefreshToken: false },
+            });
+            const { error: delAuthErr } = await adminClient.auth.admin.deleteUser(authUid);
+            if (delAuthErr) {
+              const status = (delAuthErr as { status?: number }).status;
+              const msg = String(delAuthErr.message || '').toLowerCase();
+              if (status === 404 || msg.includes('not found')) {
+                authUserDeleted = true;
+              } else {
+                console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/admin/users', service: 'admin', event: 'auth_delete_failed', requestId, status: 502, err: 'auth_admin_delete_error' }));
+                return res.status(502).json({
+                  error: 'Failed to remove authentication account. No database records were deleted; please retry.',
+                });
+              }
+            } else {
+              authUserDeleted = true;
+            }
+          } catch {
+            return res.status(502).json({
+              error: 'Authentication deletion request failed. No database records were deleted; please retry.',
+            });
+          }
+        }
+
+        const { data, error } = await client.rpc('admin_manage_account_deletion', {
+          p_action: 'execute',
+          p_role: role,
+          p_target_id: targetId,
+          p_confirm_id: confirmId,
+        });
+        if (error) {
+          return res.status(400).json({ error: error.message || 'Account deletion operation failed' });
+        }
+
+        console.info(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/admin/users', service: 'admin', event: 'user_deleted', requestId, role, status: 200, durationMs: Date.now() - startedAt }));
+        return res.status(200).json({
+          success: Boolean(data?.success ?? true),
+          deleted: Boolean(data?.deleted ?? true),
+          idempotent: Boolean(data?.idempotent),
+          authAccountRemoved: authUid ? authUserDeleted : null,
+        });
+      }
+
       const { data, error } = await client.rpc('admin_manage_account_deletion', {
         p_action: body.action,
-        p_role: String(body.role || ''),
-        p_target_id: String(body.targetId || ''),
-        p_confirm_id: typeof body.confirmId === 'string' ? body.confirmId : null,
+        p_role: role,
+        p_target_id: targetId,
+        p_confirm_id: confirmId,
       });
       if (error) {
         return res.status(400).json({ error: error.message || 'Account deletion operation failed' });
       }
 
-      // If safe DB deletion executed and SUPABASE_SERVICE_ROLE_KEY is configured, delete Auth user cleanly
-      let authUserDeleted = false;
-      if (body.action === 'execute' && data?.auth_user_id && serviceRoleKey) {
-        try {
-          const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-            auth: { persistSession: false, autoRefreshToken: false },
-          });
-          const { error: delAuthErr } = await adminClient.auth.admin.deleteUser(data.auth_user_id);
-          if (!delAuthErr) authUserDeleted = true;
-        } catch {
-          // Reported cleanly in response
-        }
-      }
-
-      return res.status(200).json({ ...data, authUserDeleted });
+      return res.status(200).json({
+        success: Boolean(data?.success ?? true),
+        status: data?.status,
+        idempotent: Boolean(data?.idempotent),
+      });
     }
   }
 
@@ -477,7 +601,17 @@ export default async function handler(req: any, res: any) {
         return res.status(400).json({ error: createErr.message || 'Failed to create announcement' });
       }
 
-      const targets = Array.isArray(created?.targets) ? created.targets : [];
+      const rawTargets = Array.isArray(created?.targets) ? created.targets : [];
+      const seenEndpoints = new Set<string>();
+      const targets: any[] = [];
+      for (const t of rawTargets) {
+        if (typeof t?.endpoint === 'string' && !seenEndpoints.has(t.endpoint)) {
+          seenEndpoints.add(t.endpoint);
+          targets.push(t);
+          if (targets.length >= PUSH_MAX_BATCH) break;
+        }
+      }
+
       const vapidPublicKey = (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '').trim();
       const vapidPrivateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
       const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:support@samvidhpsychservices.org').trim();
@@ -490,25 +624,29 @@ export default async function handler(req: any, res: any) {
       let expiredRemoved = 0;
 
       if (pushEnabled && vapidPublicKey && vapidPrivateKey && targets.length > 0) {
-        await Promise.all(
-          targets.map(async (sub: any) => {
-            if (!isValidPushEndpoint(sub.endpoint)) {
-              failed += 1;
-              return;
-            }
-            const destUrl =
-              sub.recipient_role === 'practitioner'
-                ? '/practitioner'
-                : sub.recipient_role === 'parent'
-                  ? '/parent'
-                  : '/';
-            const payload = JSON.stringify({
-              title,
-              body: msgBody,
-              url: destUrl,
-              tag: `sv-announcement-${created.announcement_id}`,
-            });
+        await runWithConcurrency(targets, PUSH_CONCURRENCY, async (sub: any) => {
+          if (!isValidPushEndpoint(sub.endpoint)) {
+            failed += 1;
+            return;
+          }
+          const destUrl =
+            sub.recipient_role === 'practitioner'
+              ? '/practitioner'
+              : sub.recipient_role === 'parent'
+                ? '/parent'
+                : '/';
+          const payload = JSON.stringify({
+            title,
+            body: msgBody,
+            url: destUrl,
+            tag: `sv-announcement-${created.announcement_id}`,
+          });
 
+          let delivered = false;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            if (attempt > 0 && Date.now() - startedAt > PUSH_BATCH_DEADLINE_MS) {
+              break;
+            }
             try {
               const encrypted = encryptWebPushPayload(payload, sub.p256dh, sub.auth);
               const vapidAuth = buildVapidAuthHeader(sub.endpoint, vapidSubject, vapidPublicKey, vapidPrivateKey);
@@ -530,26 +668,52 @@ export default async function handler(req: any, res: any) {
                   p_endpoint: sub.endpoint,
                 });
                 if (pruned) expiredRemoved += 1;
-                failed += 1;
-                return;
+                break;
               }
-              if (pushRes.ok) sent += 1;
-              else failed += 1;
+              if (pushRes.ok) {
+                delivered = true;
+                break;
+              }
+              const isTransient = pushRes.status === 429 || pushRes.status >= 500;
+              if (!isTransient || attempt === 1) break;
+              await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 150)));
             } catch {
-              failed += 1;
+              if (attempt === 1) break;
+              await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 150)));
             }
-          })
-        );
+          }
 
-        await client.rpc('record_push_delivery_log', {
-          p_event_type: 'admin_announcement',
-          p_target_role: targetRole,
-          p_total_targets: targets.length,
-          p_sent_count: sent,
-          p_failed_count: failed,
-          p_expired_removed_count: expiredRemoved,
+          if (delivered) sent += 1;
+          else failed += 1;
         });
+
+        try {
+          await client.rpc('record_push_delivery_log', {
+            p_event_type: 'admin_announcement',
+            p_target_role: targetRole,
+            p_total_targets: targets.length,
+            p_sent_count: sent,
+            p_failed_count: failed,
+            p_expired_removed_count: expiredRemoved,
+          });
+        } catch {
+          // Non-fatal push log error
+        }
       }
+
+      console.info(JSON.stringify({
+        ts: new Date().toISOString(),
+        endpoint: '/api/admin/notifications',
+        service: 'admin',
+        event: 'announcement_dispatched',
+        requestId,
+        targetRole,
+        status: 200,
+        durationMs: Date.now() - startedAt,
+        sent,
+        failed,
+        expiredRemoved,
+      }));
 
       return res.status(200).json({
         announcementId: created?.announcement_id,
@@ -577,13 +741,18 @@ export default async function handler(req: any, res: any) {
     }
 
     const { data: metrics } = await client.rpc('admin_get_system_health_metrics');
+    const geminiCalls = Number(metrics?.geminiCalls24h ?? 0);
+    const geminiErrors = Number(metrics?.geminiErrors24h ?? 0);
+    const ttsCalls = Number(metrics?.ttsCalls24h ?? 0);
+    const ttsErrors = Number(metrics?.ttsErrors24h ?? 0);
+
     return res.status(200).json({
       supabase: supabaseStatus,
       ...getConfigSummary(),
       metrics: metrics || null,
-      externalLogDrainConnected: false,
-      geminiUsageStatus: 'Unavailable in DB (live invocations logged in Vercel Function Logs)',
-      azureTtsUsageStatus: 'Unavailable in DB (live invocations logged in Vercel Function Logs)',
+      externalBillingConnected: false,
+      geminiUsageStatus: `${geminiCalls} calls (${geminiErrors} errors) recorded in last 24h · Cloud billing quota: Unavailable (no billing API connected)`,
+      azureTtsUsageStatus: `${ttsCalls} calls (${ttsErrors} errors) recorded in last 24h · Azure billing quota: Unavailable (no billing API connected)`,
     });
   }
 

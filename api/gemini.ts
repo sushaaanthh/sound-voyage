@@ -82,15 +82,49 @@ async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<
   }
 }
 
+function isProductionStrictRateLimit(): boolean {
+  return process.env.VERCEL_ENV === 'production' || process.env.ENFORCE_SHARED_RATE_LIMIT === 'true';
+}
+
+async function recordGeminiTelemetry(
+  token: string,
+  outcome: 'success' | 'error' | 'timeout' | 'rate_limited',
+  statusCode: number,
+  durationMs: number,
+  requestId: string,
+  errorCode?: string
+): Promise<void> {
+  try {
+    if (!supabaseUrl || !supabaseAnonKey) return;
+    const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        headers: { Authorization: `Bearer ${token}` },
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2000) }),
+      },
+    });
+    await client.rpc('record_api_telemetry_event', {
+      p_service: 'gemini',
+      p_outcome: outcome,
+      p_status_code: statusCode,
+      p_duration_ms: durationMs,
+      p_error_code: errorCode ?? null,
+      p_request_id: requestId,
+    });
+  } catch {
+    // Non-fatal telemetry logging failure
+  }
+}
+
 async function checkSharedUserRateLimit(
   userId: string,
   token: string
-): Promise<{ allowed: boolean; count: number; retryAfterSec: number }> {
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
   const upstash = await checkUpstashRateLimit(`rl:gemini:user:${userId}`, RATE_LIMIT_MAX_REQUESTS);
   if (upstash) return upstash;
 
   try {
-    const client = createClient(supabaseUrl, supabaseAnonKey, {
+    const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         headers: { Authorization: `Bearer ${token}` },
@@ -112,12 +146,15 @@ async function checkSharedUserRateLimit(
     }
 
     if (error) {
-      console.warn('[Gemini] Shared rate-limit RPC unavailable, using local fallback:', error.code || 'error');
+      console.warn('[Gemini] Shared rate-limit RPC unavailable:', error.code || 'error');
     }
   } catch {
-    console.warn('[Gemini] Shared rate-limit check failed, using local fallback');
+    console.warn('[Gemini] Shared rate-limit check failed');
   }
 
+  if (isProductionStrictRateLimit()) {
+    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
+  }
   return checkMemoryRateLimit(`gemini:${userId}`, RATE_LIMIT_MAX_REQUESTS);
 }
 
@@ -217,8 +254,12 @@ function sanitizeControlChars(input: string): string {
 }
 
 export default async function handler(req: any, res: any) {
-  const requestId = crypto.randomUUID().slice(0, 8);
   const startedAt = Date.now();
+  const requestId =
+    typeof req.headers?.['x-request-id'] === 'string' && req.headers['x-request-id'].trim()
+      ? req.headers['x-request-id'].trim().slice(0, 32)
+      : crypto.randomUUID().slice(0, 8);
+  res.setHeader('X-Request-Id', requestId);
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -271,8 +312,13 @@ export default async function handler(req: any, res: any) {
   const limit = await checkSharedUserRateLimit(authResult.userId, token);
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
+  if (limit.unavailable) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
+    return res.status(503).json({ error: 'Rate limiting service temporarily unavailable. Please retry shortly.' });
+  }
   if (!limit.allowed) {
-    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'rate_limited', requestId, userId: authResult.userId, status: 429 }));
+    await recordGeminiTelemetry(token, 'rate_limited', 429, Date.now() - startedAt, requestId);
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'rate_limited', requestId, userId: authResult.userId, status: 429, durationMs: Date.now() - startedAt }));
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
   }
@@ -325,13 +371,17 @@ export default async function handler(req: any, res: any) {
       ),
     ]);
     const text = result.response.text();
-    console.info(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'success', requestId, userId: authResult.userId, status: 200, durationMs: Date.now() - startedAt }));
+    const durationMs = Date.now() - startedAt;
+    await recordGeminiTelemetry(token, 'success', 200, durationMs, requestId);
+    console.info(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'success', requestId, userId: authResult.userId, status: 200, durationMs }));
     return res.status(200).json({ text });
   } catch (error) {
     const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const status = isTimeout ? 504 : 502;
     const message = error instanceof Error ? error.name : 'UnknownError';
-    console.error(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'upstream_failure', requestId, userId: authResult.userId, status, durationMs: Date.now() - startedAt, err: message }));
+    const durationMs = Date.now() - startedAt;
+    await recordGeminiTelemetry(token, isTimeout ? 'timeout' : 'error', status, durationMs, requestId, message);
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'upstream_failure', requestId, userId: authResult.userId, status, durationMs, err: message }));
     return res.status(status).json({
       error: isTimeout ? 'AI service timed out' : 'Failed to generate content from AI',
     });

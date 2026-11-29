@@ -79,15 +79,49 @@ async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<
   }
 }
 
+function isProductionStrictRateLimit(): boolean {
+  return process.env.VERCEL_ENV === 'production' || process.env.ENFORCE_SHARED_RATE_LIMIT === 'true';
+}
+
+async function recordTtsTelemetry(
+  token: string,
+  outcome: 'success' | 'error' | 'timeout' | 'rate_limited',
+  statusCode: number,
+  durationMs: number,
+  requestId: string,
+  errorCode?: string
+): Promise<void> {
+  try {
+    if (!supabaseUrl || !supabaseAnonKey) return;
+    const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        headers: { Authorization: `Bearer ${token}` },
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2000) }),
+      },
+    });
+    await client.rpc('record_api_telemetry_event', {
+      p_service: 'tts',
+      p_outcome: outcome,
+      p_status_code: statusCode,
+      p_duration_ms: durationMs,
+      p_error_code: errorCode ?? null,
+      p_request_id: requestId,
+    });
+  } catch {
+    // Non-fatal telemetry logging failure
+  }
+}
+
 async function checkSharedUserRateLimit(
   userId: string,
   token: string
-): Promise<{ allowed: boolean; count: number; retryAfterSec: number }> {
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
   const upstash = await checkUpstashRateLimit(`rl:tts:user:${userId}`, RATE_LIMIT_MAX_REQUESTS);
   if (upstash) return upstash;
 
   try {
-    const client = createClient(supabaseUrl, supabaseAnonKey, {
+    const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         headers: { Authorization: `Bearer ${token}` },
@@ -109,12 +143,15 @@ async function checkSharedUserRateLimit(
     }
 
     if (error) {
-      console.warn('[TTS] Shared rate-limit RPC unavailable, using local fallback:', error.code || 'error');
+      console.warn('[TTS] Shared rate-limit RPC unavailable:', error.code || 'error');
     }
   } catch {
-    console.warn('[TTS] Shared rate-limit check failed, using local fallback');
+    console.warn('[TTS] Shared rate-limit check failed');
   }
 
+  if (isProductionStrictRateLimit()) {
+    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
+  }
   return checkMemoryRateLimit(`tts:${userId}`, RATE_LIMIT_MAX_REQUESTS);
 }
 
@@ -294,8 +331,12 @@ async function fetchAzureAudioWithTimeout(endpoint: string, key: string, ssml: s
 }
 
 export default async function handler(req: any, res: any) {
-  const requestId = crypto.randomUUID().slice(0, 8);
   const startedAt = Date.now();
+  const requestId =
+    typeof req.headers?.['x-request-id'] === 'string' && req.headers['x-request-id'].trim()
+      ? req.headers['x-request-id'].trim().slice(0, 32)
+      : crypto.randomUUID().slice(0, 8);
+  res.setHeader('X-Request-Id', requestId);
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Vary', 'Origin');
@@ -346,8 +387,13 @@ export default async function handler(req: any, res: any) {
   const limit = await checkSharedUserRateLimit(authResult.userId, token);
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
+  if (limit.unavailable) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
+    return res.status(503).json({ error: 'Rate limiting service temporarily unavailable. Please retry shortly.' });
+  }
   if (!limit.allowed) {
-    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'tts', event: 'rate_limited', requestId, userId: authResult.userId, status: 429 }));
+    await recordTtsTelemetry(token, 'rate_limited', 429, Date.now() - startedAt, requestId);
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'rate_limited', requestId, userId: authResult.userId, status: 429, durationMs: Date.now() - startedAt }));
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
   }
@@ -425,22 +471,28 @@ export default async function handler(req: any, res: any) {
     const response = await fetchAzureAudioWithTimeout(endpoint, key, ssml);
 
     if (!response.ok) {
-      console.error(JSON.stringify({ ts: new Date().toISOString(), service: 'tts', event: 'upstream_error', requestId, userId: authResult.userId, status: 502, upstreamStatus: response.status, durationMs: Date.now() - startedAt }));
+      const durationMs = Date.now() - startedAt;
+      await recordTtsTelemetry(token, 'error', 502, durationMs, requestId, `http_${response.status}`);
+      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_error', requestId, userId: authResult.userId, status: 502, upstreamStatus: response.status, durationMs }));
       return res.status(502).json({ error: 'Audio generation failed' });
     }
 
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+    const durationMs = Date.now() - startedAt;
 
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    console.info(JSON.stringify({ ts: new Date().toISOString(), service: 'tts', event: 'success', requestId, userId: authResult.userId, status: 200, durationMs: Date.now() - startedAt }));
+    await recordTtsTelemetry(token, 'success', 200, durationMs, requestId);
+    console.info(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'success', requestId, userId: authResult.userId, status: 200, durationMs }));
     return res.send(buffer);
   } catch (error) {
     const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const status = isTimeout ? 504 : 502;
     const errName = error instanceof Error ? error.name : 'UnknownError';
-    console.error(JSON.stringify({ ts: new Date().toISOString(), service: 'tts', event: 'upstream_failure', requestId, userId: authResult.userId, status, durationMs: Date.now() - startedAt, err: errName }));
+    const durationMs = Date.now() - startedAt;
+    await recordTtsTelemetry(token, isTimeout ? 'timeout' : 'error', status, durationMs, requestId, errName);
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_failure', requestId, userId: authResult.userId, status, durationMs, err: errName }));
     return res.status(status).json({
       error: isTimeout ? 'Audio service timed out' : 'Audio generation failed',
     });

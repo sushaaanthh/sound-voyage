@@ -11,7 +11,11 @@ const RATE_LIMIT_WINDOW_SEC = 60;
 const RATE_LIMIT_MAX_REQUESTS = 60;
 const AUTH_TIMEOUT_MS = 5000;
 const PUSH_TIMEOUT_MS = 8000;
-const DEDUP_WINDOW_MS = 10_000;
+const DEDUP_WINDOW_SEC = 10;
+const DEDUP_WINDOW_MS = DEDUP_WINDOW_SEC * 1000;
+const PUSH_CONCURRENCY = 8;
+const PUSH_MAX_BATCH = 250;
+const PUSH_BATCH_DEADLINE_MS = 18000;
 
 const ALLOWED_EVENTS = new Set(['assignment_updated', 'progress_update', 'security_alert']);
 const ALLOWED_KEYS = new Set(['eventType', 'progressorId', 'badgeEarned', 'gameName']);
@@ -57,6 +61,89 @@ function isDuplicateEvent(dedupKey: string): boolean {
   return false;
 }
 
+async function isDuplicateEventDistributed(
+  dedupKey: string,
+  client: ReturnType<typeof createClient<any>>
+): Promise<boolean> {
+  if (UPSTASH_URL && UPSTASH_TOKEN) {
+    try {
+      const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
+      const resp = await fetch(`${baseUrl}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${UPSTASH_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([['SET', `dedup:push:${dedupKey}`, '1', 'NX', 'EX', DEDUP_WINDOW_SEC]]),
+        signal: AbortSignal.timeout(2000),
+      });
+      if (resp.ok) {
+        const results = await resp.json();
+        return results?.[0]?.result !== 'OK';
+      }
+    } catch {
+      // Fall through to Postgres RPC dedup
+    }
+  }
+
+  try {
+    const { data, error } = await client.rpc('check_push_dedup', {
+      p_dedup_key: dedupKey,
+      p_ttl_seconds: DEDUP_WINDOW_SEC,
+    });
+    if (!error && typeof data === 'boolean') {
+      return data;
+    }
+  } catch {
+    // Fall back to in-memory only outside strict production
+  }
+
+  return isDuplicateEvent(dedupKey);
+}
+
+function isProductionStrictRateLimit(): boolean {
+  return process.env.VERCEL_ENV === 'production' || process.env.ENFORCE_SHARED_RATE_LIMIT === 'true';
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let index = 0;
+  const count = Math.min(concurrency, items.length);
+  const runners = Array.from({ length: count }, async () => {
+    while (index < items.length) {
+      const currentIndex = index++;
+      await worker(items[currentIndex]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function recordPushApiTelemetry(
+  client: ReturnType<typeof createClient<any>>,
+  outcome: 'success' | 'error' | 'rate_limited',
+  statusCode: number,
+  durationMs: number,
+  requestId: string,
+  errorCode?: string
+): Promise<void> {
+  try {
+    await client.rpc('record_api_telemetry_event', {
+      p_service: 'push',
+      p_outcome: outcome,
+      p_status_code: statusCode,
+      p_duration_ms: durationMs,
+      p_error_code: errorCode ?? null,
+      p_request_id: requestId,
+    });
+  } catch {
+    // Non-fatal telemetry failure
+  }
+}
+
 async function checkUpstashRateLimit(key: string): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
   if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
   try {
@@ -88,7 +175,7 @@ async function checkUpstashRateLimit(key: string): Promise<{ allowed: boolean; c
 async function checkSharedUserRateLimit(
   userId: string,
   client: ReturnType<typeof createClient<any>>
-): Promise<{ allowed: boolean; count: number; retryAfterSec: number }> {
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
   const upstash = await checkUpstashRateLimit(`rl:push:user:${userId}`);
   if (upstash) return upstash;
 
@@ -106,7 +193,11 @@ async function checkSharedUserRateLimit(
       };
     }
   } catch {
-    // Fall back gracefully
+    // Check strict production policy before local fallback
+  }
+
+  if (isProductionStrictRateLimit()) {
+    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
   }
   return checkMemoryRateLimit(`push:${userId}`);
 }
@@ -310,7 +401,12 @@ function buildNotificationPayload(
 }
 
 export default async function handler(req: any, res: any) {
-  const requestId = crypto.randomUUID().slice(0, 8);
+  const startedAt = Date.now();
+  const requestId =
+    typeof req.headers?.['x-request-id'] === 'string' && req.headers['x-request-id'].trim()
+      ? req.headers['x-request-id'].trim().slice(0, 32)
+      : crypto.randomUUID().slice(0, 8);
+  res.setHeader('X-Request-Id', requestId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Vary', 'Origin');
@@ -360,8 +456,14 @@ export default async function handler(req: any, res: any) {
   const limit = await checkSharedUserRateLimit(user.id, client);
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
+  if (limit.unavailable) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/push/send', service: 'push-send', event: 'rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
+    return res.status(503).json({ error: 'Rate limiting service temporarily unavailable. Please retry shortly.' });
+  }
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
+    await recordPushApiTelemetry(client, 'rate_limited', 429, Date.now() - startedAt, requestId);
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/push/send', service: 'push-send', event: 'rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
 
@@ -411,7 +513,7 @@ export default async function handler(req: any, res: any) {
   }
 
   const dedupKey = `${eventType}:${user.id}:${progressorId || 'self'}:${Boolean(badgeEarned)}`;
-  if (isDuplicateEvent(dedupKey)) {
+  if (await isDuplicateEventDistributed(dedupKey, client)) {
     return res.status(200).json({ sent: 0, deduplicated: true });
   }
 
@@ -421,32 +523,51 @@ export default async function handler(req: any, res: any) {
   });
 
   if (targetError) {
-    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'push-send', event: 'unauthorized_or_failed_lookup', requestId, userId: user.id }));
+    await recordPushApiTelemetry(client, 'error', 403, Date.now() - startedAt, requestId, 'target_lookup_denied');
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/push/send', service: 'push-send', event: 'unauthorized_or_failed_lookup', requestId, userId: user.id, status: 403, durationMs: Date.now() - startedAt }));
     return res.status(403).json({ error: 'Not authorized to send this notification' });
   }
 
-  const subscriptions = Array.isArray(targets) ? targets : [];
-  if (subscriptions.length === 0) {
+  const rawSubscriptions = Array.isArray(targets) ? targets : [];
+  if (rawSubscriptions.length === 0) {
     return res.status(200).json({ sent: 0, expiredRemoved: 0 });
+  }
+
+  // Deduplicate endpoints within batch and enforce bounded batch cap
+  const seenEndpoints = new Set<string>();
+  const subscriptions: any[] = [];
+  for (const sub of rawSubscriptions) {
+    if (typeof sub?.endpoint === 'string' && !seenEndpoints.has(sub.endpoint)) {
+      seenEndpoints.add(sub.endpoint);
+      subscriptions.push(sub);
+      if (subscriptions.length >= PUSH_MAX_BATCH) break;
+    }
   }
 
   let sent = 0;
   let failed = 0;
   let expiredRemoved = 0;
 
-  await Promise.all(
-    subscriptions.map(async (sub: any) => {
-      if (!isValidPushEndpoint(sub.endpoint)) {
-        failed += 1;
-        return;
-      }
+  await runWithConcurrency(subscriptions, PUSH_CONCURRENCY, async (sub: any) => {
+    if (!isValidPushEndpoint(sub.endpoint)) {
+      failed += 1;
+      return;
+    }
 
-      const payload = buildNotificationPayload(
-        eventType,
-        sub.recipient_role,
-        progressorId,
-        Boolean(badgeEarned)
-      );
+    const payload = buildNotificationPayload(
+      eventType,
+      sub.recipient_role,
+      progressorId,
+      Boolean(badgeEarned)
+    );
+
+    let delivered = false;
+    let expired = false;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0 && Date.now() - startedAt > PUSH_BATCH_DEADLINE_MS) {
+        break;
+      }
 
       try {
         const encryptedBody = encryptWebPushPayload(
@@ -480,20 +601,38 @@ export default async function handler(req: any, res: any) {
             p_endpoint: sub.endpoint,
           });
           if (pruned) expiredRemoved += 1;
-          failed += 1;
-          return;
+          expired = true;
+          break;
         }
 
         if (pushRes.ok) {
-          sent += 1;
-        } else {
-          failed += 1;
+          delivered = true;
+          break;
         }
+
+        const isTransient = pushRes.status === 429 || pushRes.status >= 500;
+        if (!isTransient || attempt === 1) {
+          break;
+        }
+        const delayMs = 200 + Math.floor(Math.random() * 150);
+        await new Promise((r) => setTimeout(r, delayMs));
       } catch {
-        failed += 1;
+        if (attempt === 1) {
+          break;
+        }
+        const delayMs = 200 + Math.floor(Math.random() * 150);
+        await new Promise((r) => setTimeout(r, delayMs));
       }
-    })
-  );
+    }
+
+    if (delivered) {
+      sent += 1;
+    } else if (!expired) {
+      failed += 1;
+    } else {
+      failed += 1;
+    }
+  });
 
   try {
     await client.rpc('record_push_delivery_log', {
@@ -508,17 +647,30 @@ export default async function handler(req: any, res: any) {
     // Non-fatal push telemetry log failure
   }
 
+  await recordPushApiTelemetry(
+    client,
+    failed > 0 && sent === 0 ? 'error' : 'success',
+    200,
+    Date.now() - startedAt,
+    requestId,
+    failed > 0 && sent === 0 ? 'all_push_targets_failed' : undefined
+  );
+
   console.info(
     JSON.stringify({
       ts: new Date().toISOString(),
+      endpoint: '/api/push/send',
       service: 'push-send',
       event: 'dispatched',
       requestId,
       eventType,
+      status: 200,
+      durationMs: Date.now() - startedAt,
       sent,
+      failed,
       expiredRemoved,
     })
   );
 
-  return res.status(200).json({ sent, expiredRemoved });
+  return res.status(200).json({ sent, failed, expiredRemoved });
 }

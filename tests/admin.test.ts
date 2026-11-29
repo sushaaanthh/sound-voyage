@@ -353,7 +353,7 @@ test('Admin API handles overview, users, announcements (with 410 pruning), healt
     assert.equal(healthRes.statusCode, 200);
     assert.equal(healthRes.body.supabase, 'ok');
     assert.equal(healthRes.body.metrics.authFailures24h, 2);
-    assert.equal(healthRes.body.externalLogDrainConnected, false);
+    assert.equal(healthRes.body.externalBillingConnected, false);
 
     // Platform Settings
     const settingsRes = createMockRes();
@@ -444,4 +444,117 @@ test('Admin Portal migration & frontend route isolation meet strict security req
   // Separate Admin routes registered
   assert.match(routes, /path:\s*["']\/admin["']/);
   assert.match(routes, /path:\s*["']\/admin\/dashboard["']/);
+
+  // Final hardening migration enforces non-overwriting provisioning, aal2 DB guard, deletion workflow, dedup & telemetry
+  const finalSql = fs.readFileSync(
+    path.join(root, 'supabase', 'migrations', '20261129_final_hardening.sql'),
+    'utf8'
+  );
+  assert.match(finalSql, /ON CONFLICT DO NOTHING/i);
+  assert.match(finalSql, /already_exists/i);
+  assert.match(finalSql, /COALESCE\(auth\.jwt\(\) ->> 'aal', 'aal1'\) = 'aal2'/);
+  assert.match(finalSql, /CREATE OR REPLACE FUNCTION public\.admin_preflight_account_deletion/i);
+  assert.match(finalSql, /CREATE TABLE IF NOT EXISTS public\.push_dispatch_dedups/i);
+  assert.match(finalSql, /CREATE TABLE IF NOT EXISTS public\.api_telemetry_events/i);
+});
+
+test('Safe account deletion fails closed without service role key & never leaks auth_user_id', async () => {
+  const origFetch = globalThis.fetch;
+  const aal2Token = makeJwt({ sub: 'admin-1', role: 'authenticated', aal: 'aal2' });
+  let dbDeleteExecuted = false;
+
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('/auth/v1/user')) {
+      return jsonFetchResponse({ id: 'admin-1', email: 'sushanthsapare@gmail.com' });
+    }
+    if (url.includes('/rpc/consume_api_rate_limit')) {
+      return jsonFetchResponse({ allowed: true, count: 1, retry_after_sec: 0 });
+    }
+    if (url.includes('/rpc/verify_admin_session')) {
+      return jsonFetchResponse({
+        authorized: true,
+        id: 'adm-uuid-1',
+        email: 'sushanthsapare@gmail.com',
+        full_name: 'Sushanth Sapare',
+        role: 'admin',
+        mfa_enforced: true,
+        aal: 'aal2',
+      });
+    }
+    if (url.includes('/rpc/admin_preflight_account_deletion')) {
+      return jsonFetchResponse({
+        exists: true,
+        already_deleted: false,
+        eligible: true,
+        auth_user_id: 'sensitive-auth-uid-999',
+      });
+    }
+    if (url.includes('/rpc/admin_manage_account_deletion')) {
+      dbDeleteExecuted = true;
+      return jsonFetchResponse({ success: true, deleted: true });
+    }
+    return jsonFetchResponse({}, 500);
+  };
+
+  try {
+    const res = createMockRes();
+    await adminHandler(
+      {
+        method: 'POST',
+        query: { action: 'users' },
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          authorization: `Bearer ${aal2Token}`,
+        },
+        body: { action: 'execute', role: 'parent', targetId: 'parent-1', confirmId: 'parent-1' },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 503);
+    assert.equal(dbDeleteExecuted, false, 'DB deletion must not execute if Auth user cannot be removed');
+    assert.equal(JSON.stringify(res.body).includes('sensitive-auth-uid-999'), false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Production shared rate limiting fails closed (503) when Redis and DB limiter are unavailable', async () => {
+  const origFetch = globalThis.fetch;
+  const origStrict = process.env.ENFORCE_SHARED_RATE_LIMIT;
+  process.env.ENFORCE_SHARED_RATE_LIMIT = 'true';
+  const token = makeJwt({ sub: 'user-rl-check', role: 'authenticated' });
+
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('/auth/v1/user')) {
+      return jsonFetchResponse({ id: 'user-rl-check' });
+    }
+    if (url.includes('/rpc/consume_api_rate_limit')) {
+      return jsonFetchResponse({ message: 'db down' }, 503);
+    }
+    return jsonFetchResponse({}, 500);
+  };
+
+  try {
+    const res = createMockRes();
+    await ttsHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: { text: 'hello', contentType: 'word' },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 503);
+    assert.match(res.body.error, /temporarily unavailable/i);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origStrict === undefined) delete process.env.ENFORCE_SHARED_RATE_LIMIT;
+    else process.env.ENFORCE_SHARED_RATE_LIMIT = origStrict;
+  }
 });
