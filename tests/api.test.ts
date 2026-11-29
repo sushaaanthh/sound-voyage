@@ -10,10 +10,12 @@ process.env.VITE_DB_ANON_KEY = 'test-anon-key';
 process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test.local';
 process.env.UPSTASH_REDIS_REST_TOKEN = 'test-redis-token';
 
-import ttsHandler, { formatSSMLBody } from '../api/tts.ts';
-import geminiHandler from '../api/gemini.ts';
-import healthHandler from '../api/health.ts';
-import telemetryHandler from '../api/telemetry.ts';
+const ttsMod = await import('../api/tts.ts');
+const ttsHandler = ttsMod.default;
+const { formatSSMLBody } = ttsMod;
+const geminiHandler = (await import('../api/gemini.ts')).default;
+const healthHandler = (await import('../api/health.ts')).default;
+const telemetryHandler = (await import('../api/telemetry.ts')).default;
 
 function createMockRes() {
   const headers: Record<string, string> = {};

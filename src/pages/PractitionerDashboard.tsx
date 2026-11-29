@@ -148,6 +148,7 @@ export default function PractitionerDashboard() {
           .order('name');
 
         if (registryError) {
+          reportRuntimeError('PractitionerDashboard.fetchProgressors', registryError, 'db_error');
           toast.error('Error fetching progressors: ' + registryError.message);
         } else if (data) {
           setProgressors(data.map(p => {
@@ -447,6 +448,7 @@ export default function PractitionerDashboard() {
 
       if (updateError) {
         console.error('Error updating profile:', updateError.message);
+        reportRuntimeError('PractitionerDashboard.updateProfile', updateError, 'db_error');
         toast.error('Failed to update profile: ' + updateError.message);
         return;
       }
