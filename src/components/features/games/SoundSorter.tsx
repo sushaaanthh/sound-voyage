@@ -11,313 +11,17 @@ import { useGameSession } from '@/context/GameSessionContext';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
 import { fetchTTSAudio } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
+import {
+  soundSorterLevelData,
+  formatSoundSorterPartForTTS,
+  type SorterWord,
+  type SorterLevel,
+} from '@/data/soundSorterData';
 
-// Data types
-interface SorterWord {
-  word: string;
-  parts: string[];
-  type: 'phonemes' | 'syllables';
-  soundsCount: number;
-}
-
-interface SorterLevel {
-  level: number;
-  instruction: string;
-  description: string;
-  words: SorterWord[];
-}
-
-// Global list of basic phonemes and syllables for distractor selection
-const ALL_AVAILABLE_PHONEMES = [
-  "/p/", "/b/", "/t/", "/d/", "/k/", "/f/", "/v/", "/s/", "/z/", "/h/",
-  "/m/", "/n/", "/l/", "/r/", "/a/", "/e/", "/i/", "/o/", "/u/", "/sh/",
-  "/ch/", "/th/", "/ee/", "/oo/", "/ue/", "/ae/", "/ie/", "/ah/", "/ow/",
-  "/ai/", "/oe/", "/c/", "/g/", "/w/", "/y/", "/j/", "but", "ter", "pla",
-  "stic", "ta", "ble", "dan", "cing", "dus", "ty", "dir", "fil", "mag",
-  "net", "pump", "kin", "dis", "tress", "ar", "gue", "hip", "po", "mon",
-  "key", "pur", "chase", "zip", "per", "pa", "cket", "fel", "low", "pen",
-  "cil", "win", "sit", "ting", "per", "son", "cal", "en", "dar", "im",
-  "press", "fun", "ny", "lo", "li", "pop", "fa", "mi", "lee", "ra",
-  "bit", "to", "ma", "bat", "te", "ry", "bus", "es", "fla", "min",
-  "go", "fly", "mu", "sic", "fone", "spon", "sor", "nade", "trans", "form",
-  "pho", "graph", "pu", "nish", "ment", "ad", "vance", "ni", "pro", "tec",
-  "tion", "re", "mem", "ber", "con", "fu", "sion", "tri", "bute", "pose",
-  "ly", "in", "cen", "tive", "app", "oint", "di", "vi", "si", "ble",
-  "tem", "ta", "at", "ten", "e", "le", "phant", "he", "cop", "va",
-  "ton", "um", "brel", "la", "ba", "na", "noc", "tur", "nal", "ca",
-  "fe", "ria", "cu", "la", "tor", "tel", "gent", "ce", "me", "ry",
-  "pos", "bra", "vo", "bu", "sim", "pli", "ci", "ty", "cau", "flow",
-  "er", "en", "er", "ge", "tic", "ver", "cer", "ti", "fi", "cate",
-  "lec", "cian", "li", "ro", "as", "so", "a", "gi", "for", "o", "be", "ent"
-];
-
-// Full 10 levels dataset
-const soundSorterLevelData: SorterLevel[] = [
-  {
-    level: 1,
-    instruction: "Rearrange the sounds to spell the word you hear",
-    description: "Simple 2 and 3 phonemes blending",
-    words: [
-      { word: "ON", parts: ["/o/", "/n/"], type: "phonemes", soundsCount: 2 },
-      { word: "IT", parts: ["/i/", "/t/"], type: "phonemes", soundsCount: 2 },
-      { word: "IS", parts: ["/i/", "/s/"], type: "phonemes", soundsCount: 2 },
-      { word: "AT", parts: ["/a/", "/t/"], type: "phonemes", soundsCount: 2 },
-      { word: "BE", parts: ["/b/", "/ee/"], type: "phonemes", soundsCount: 2 },
-      { word: "SO", parts: ["/s/", "/o/"], type: "phonemes", soundsCount: 2 },
-      { word: "US", parts: ["/u/", "/s/"], type: "phonemes", soundsCount: 2 },
-      { word: "OR", parts: ["/o/", "/r/"], type: "phonemes", soundsCount: 2 },
-      { word: "IF", parts: ["/i/", "/f/"], type: "phonemes", soundsCount: 2 },
-      { word: "IN", parts: ["/i/", "/n/"], type: "phonemes", soundsCount: 2 },
-      { word: "WE", parts: ["/w/", "/ee/"], type: "phonemes", soundsCount: 2 },
-      { word: "TO", parts: ["/t/", "/oo/"], type: "phonemes", soundsCount: 2 },
-      { word: "SHOE", parts: ["/sh/", "/oo/"], type: "phonemes", soundsCount: 2 },
-      { word: "CUE", parts: ["/k/", "/ue/"], type: "phonemes", soundsCount: 2 },
-      { word: "OF", parts: ["/o/", "/f/"], type: "phonemes", soundsCount: 2 }
-    ]
-  },
-  {
-    level: 2,
-    instruction: "Rearrange the sounds to spell the word you hear",
-    description: "Words with 3 phonemes",
-    words: [
-      { word: "TAP", parts: ["/t/", "/a/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "CAP", parts: ["/c/", "/a/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "BIN", parts: ["/b/", "/i/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "FUN", parts: ["/f/", "/u/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "SIP", parts: ["/s/", "/i/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "DIM", parts: ["/d/", "/i/", "/m/"], type: "phonemes", soundsCount: 3 },
-      { word: "PIN", parts: ["/p/", "/i/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "BOX", parts: ["/b/", "/o/", "/x/"], type: "phonemes", soundsCount: 3 },
-      { word: "FIN", parts: ["/f/", "/i/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "RIB", parts: ["/r/", "/i/", "/b/"], type: "phonemes", soundsCount: 3 },
-      { word: "CUB", parts: ["/c/", "/u/", "/b/"], type: "phonemes", soundsCount: 3 },
-      { word: "POT", parts: ["/p/", "/o/", "/t/"], type: "phonemes", soundsCount: 3 },
-      { word: "CAB", parts: ["/c/", "/a/", "/b/"], type: "phonemes", soundsCount: 3 },
-      { word: "BAR", parts: ["/b/", "/a/", "/r/"], type: "phonemes", soundsCount: 3 },
-      { word: "MAP", parts: ["/m/", "/a/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "NAP", parts: ["/n/", "/a/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "SIT", parts: ["/s/", "/i/", "/t/"], type: "phonemes", soundsCount: 3 },
-      { word: "CAN", parts: ["/c/", "/a/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "GAP", parts: ["/g/", "/a/", "/p/"], type: "phonemes", soundsCount: 3 }
-    ]
-  },
-  {
-    level: 3,
-    instruction: "Rearrange the sounds to spell the word you hear",
-    description: "More 2 and 3 sound words with complex phonemes",
-    words: [
-      { word: "SHOE", parts: ["/sh/", "/oo/"], type: "phonemes", soundsCount: 2 },
-      { word: "BITE", parts: ["/b/", "/ie/", "/t/"], type: "phonemes", soundsCount: 3 },
-      { word: "SAFE", parts: ["/s/", "/ae/", "/f/"], type: "phonemes", soundsCount: 3 },
-      { word: "CUT", parts: ["/k/", "/u/", "/t/"], type: "phonemes", soundsCount: 3 },
-      { word: "MOP", parts: ["/m/", "/o/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "RUB", parts: ["/r/", "/u/", "/b/"], type: "phonemes", soundsCount: 3 },
-      { word: "TUBE", parts: ["/t/", "/ue/", "/b/"], type: "phonemes", soundsCount: 3 },
-      { word: "CALL", parts: ["/k/", "/ah/", "/l/"], type: "phonemes", soundsCount: 3 },
-      { word: "FILL", parts: ["/f/", "/i/", "/l/"], type: "phonemes", soundsCount: 3 },
-      { word: "THIN", parts: ["/th/", "/i/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "SHIP", parts: ["/sh/", "/i/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "DIP", parts: ["/d/", "/i/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "RID", parts: ["/r/", "/i/", "/d/"], type: "phonemes", soundsCount: 3 },
-      { word: "INCH", parts: ["/i/", "/n/", "/ch/"], type: "phonemes", soundsCount: 3 },
-      { word: "ASP", parts: ["/a/", "/s/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "OWL", parts: ["/ow/", "/l/"], type: "phonemes", soundsCount: 2 },
-      { word: "FAR", parts: ["/f/", "/ah/", "/r/"], type: "phonemes", soundsCount: 3 },
-      { word: "VAN", parts: ["/v/", "/a/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "SPA", parts: ["/s/", "/p/", "/ah/"], type: "phonemes", soundsCount: 3 },
-      { word: "GONE", parts: ["/g/", "/o/", "/n/"], type: "phonemes", soundsCount: 3 }
-    ]
-  },
-  {
-    level: 4,
-    instruction: "Rearrange the sounds to spell the word you hear",
-    description: "Simple 3 and 4 sound words with consonant blends",
-    words: [
-      { word: "SLIP", parts: ["/s/", "/l/", "/i/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "CRIB", parts: ["/c/", "/r/", "/i/", "/b/"], type: "phonemes", soundsCount: 4 },
-      { word: "SHOP", parts: ["/sh/", "/o/", "/p/"], type: "phonemes", soundsCount: 3 },
-      { word: "SAND", parts: ["/s/", "/a/", "/n/", "/d/"], type: "phonemes", soundsCount: 4 },
-      { word: "FLOP", parts: ["/f/", "/l/", "/o/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "TASK", parts: ["/t/", "/a/", "/s/", "/k/"], type: "phonemes", soundsCount: 4 },
-      { word: "DUST", parts: ["/d/", "/u/", "/s/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "MARK", parts: ["/m/", "/a/", "/r/", "/k/"], type: "phonemes", soundsCount: 4 },
-      { word: "KITE", parts: ["/k/", "/ie/", "/t/"], type: "phonemes", soundsCount: 3 },
-      { word: "CAMP", parts: ["/c/", "/a/", "/m/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "FLAP", parts: ["/f/", "/l/", "/a/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "TRIP", parts: ["/t/", "/r/", "/i/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "SPOON", parts: ["/s/", "/p/", "/oo/", "/n/"], type: "phonemes", soundsCount: 4 },
-      { word: "CRAB", parts: ["/k/", "/r/", "/a/", "/b/"], type: "phonemes", soundsCount: 4 },
-      { word: "FLAG", parts: ["/f/", "/l/", "/a/", "/g/"], type: "phonemes", soundsCount: 4 },
-      { word: "WHEN", parts: ["/w/", "/e/", "/n/"], type: "phonemes", soundsCount: 3 },
-      { word: "GANG", parts: ["/g/", "/a/", "/n/", "/g/"], type: "phonemes", soundsCount: 4 },
-      { word: "BLUE", parts: ["/b/", "/l/", "/oo/"], type: "phonemes", soundsCount: 3 },
-      { word: "CHAT", parts: ["/ch/", "/a/", "/t/"], type: "phonemes", soundsCount: 3 },
-      { word: "SPEED", parts: ["/s/", "/p/", "/ee/", "/d/"], type: "phonemes", soundsCount: 4 }
-    ]
-  },
-  {
-    level: 5,
-    instruction: "Rearrange the sounds to spell the word you hear",
-    description: "3 and 4 sound words with consonant blends",
-    words: [
-      { word: "DISC", parts: ["/d/", "/i/", "/s/", "/k/"], type: "phonemes", soundsCount: 4 },
-      { word: "PLAIN", parts: ["/p/", "/l/", "/ai/", "/n/"], type: "phonemes", soundsCount: 4 },
-      { word: "SKID", parts: ["/s/", "/k/", "/i/", "/d/"], type: "phonemes", soundsCount: 4 },
-      { word: "PLUS", parts: ["/p/", "/l/", "/u/", "/s/"], type: "phonemes", soundsCount: 4 },
-      { word: "KING", parts: ["/k/", "/i/", "/n/", "/g/"], type: "phonemes", soundsCount: 4 },
-      { word: "WASTE", parts: ["/w/", "/ae/", "/s/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "CHANCE", parts: ["/ch/", "/a/", "/n/", "/s/"], type: "phonemes", soundsCount: 4 },
-      { word: "MILD", parts: ["/m/", "/i/", "/l/", "/d/"], type: "phonemes", soundsCount: 4 },
-      { word: "BLANK", parts: ["/b/", "/l/", "/a/", "/n/", "/k/"], type: "phonemes", soundsCount: 5 },
-      { word: "BELT", parts: ["/b/", "/e/", "/l/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "FEST", parts: ["/f/", "/e/", "/s/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "RANG", parts: ["/r/", "/a/", "/n/", "/g/"], type: "phonemes", soundsCount: 4 },
-      { word: "BOLD", parts: ["/b/", "/o/", "/l/", "/d/"], type: "phonemes", soundsCount: 4 },
-      { word: "TRUCK", parts: ["/t/", "/r/", "/u/", "/k/"], type: "phonemes", soundsCount: 4 },
-      { word: "MUST", parts: ["/m/", "/u/", "/s/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "DRIVE", parts: ["/d/", "/r/", "/ie/", "/v/"], type: "phonemes", soundsCount: 4 },
-      { word: "CHILD", parts: ["/ch/", "/ie/", "/l/", "/d/"], type: "phonemes", soundsCount: 4 },
-      { word: "PAST", parts: ["/p/", "/a/", "/s/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "JUMP", parts: ["/j/", "/u/", "/m/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "HAND", parts: ["/h/", "/a/", "/n/", "/d/"], type: "phonemes", soundsCount: 4 }
-    ]
-  },
-  {
-    level: 6,
-    instruction: "Rearrange the sounds to spell the word you hear",
-    description: "Complex 3, 4 and 5 sound words with double blends",
-    words: [
-      { word: "DRINK", parts: ["/d/", "/r/", "/i/", "/n/", "/k/"], type: "phonemes", soundsCount: 5 },
-      { word: "MARCH", parts: ["/m/", "/ah/", "/r/", "/ch/"], type: "phonemes", soundsCount: 4 },
-      { word: "SCARF", parts: ["/s/", "/k/", "/ah/", "/r/", "/f/"], type: "phonemes", soundsCount: 5 },
-      { word: "TWIST", parts: ["/t/", "/w/", "/i/", "/s/", "/t/"], type: "phonemes", soundsCount: 5 },
-      { word: "HEFTY", parts: ["/h/", "/e/", "/f/", "/t/", "/i/"], type: "phonemes", soundsCount: 5 },
-      { word: "CAST", parts: ["/c/", "/a/", "/s/", "/t/"], type: "phonemes", soundsCount: 4 },
-      { word: "FLING", parts: ["/f/", "/l/", "/i/", "/n/", "/g/"], type: "phonemes", soundsCount: 5 },
-      { word: "TOSS", parts: ["/t/", "/o/", "/s/", "/s/"], type: "phonemes", soundsCount: 3 },
-      { word: "RIVER", parts: ["/r/", "/i/", "/v/", "/e/", "/r/"], type: "phonemes", soundsCount: 5 },
-      { word: "SLING", parts: ["/s/", "/l/", "/i/", "/n/", "/g/"], type: "phonemes", soundsCount: 5 },
-      { word: "CLANG", parts: ["/c/", "/l/", "/a/", "/n/", "/g/"], type: "phonemes", soundsCount: 5 },
-      { word: "TROOP", parts: ["/t/", "/r/", "/oo/", "/p/"], type: "phonemes", soundsCount: 4 },
-      { word: "SWITCH", parts: ["/s/", "/w/", "/i/", "/ch/"], type: "phonemes", soundsCount: 4 },
-      { word: "BATCH", parts: ["/b/", "/a/", "/ch/"], type: "phonemes", soundsCount: 3 },
-      { word: "SMOKE", parts: ["/s/", "/m/", "/oe/", "/k/"], type: "phonemes", soundsCount: 4 },
-      { word: "DROWN", parts: ["/d/", "/r/", "/ow/", "/n/"], type: "phonemes", soundsCount: 4 },
-      { word: "COFFEE", parts: ["/c/", "/o/", "/f/", "/ee/"], type: "phonemes", soundsCount: 4 },
-      { word: "BRING", parts: ["/b/", "/r/", "/i/", "/n/", "/g/"], type: "phonemes", soundsCount: 5 },
-      { word: "MARKET", parts: ["/m/", "/ah/", "/r/", "/k/", "/t/"], type: "phonemes", soundsCount: 5 },
-      { word: "SPACE", parts: ["/s/", "/p/", "/ae/", "/s/"], type: "phonemes", soundsCount: 4 }
-    ]
-  },
-  {
-    level: 7,
-    instruction: "Rearrange the syllables to spell the word you hear",
-    description: "Two syllable word blending",
-    words: [
-      { word: "butter", parts: ["but", "ter"], type: "syllables", soundsCount: 2 },
-      { word: "plastic", parts: ["pla", "stic"], type: "syllables", soundsCount: 2 },
-      { word: "table", parts: ["ta", "ble"], type: "syllables", soundsCount: 2 },
-      { word: "dancing", parts: ["dan", "cing"], type: "syllables", soundsCount: 2 },
-      { word: "dusty", parts: ["dus", "ty"], type: "syllables", soundsCount: 2 },
-      { word: "dirty", parts: ["dir", "ty"], type: "syllables", soundsCount: 2 },
-      { word: "filter", parts: ["fil", "ter"], type: "syllables", soundsCount: 2 },
-      { word: "magnet", parts: ["mag", "net"], type: "syllables", soundsCount: 2 },
-      { word: "pumpkin", parts: ["pump", "kin"], type: "syllables", soundsCount: 2 },
-      { word: "distress", parts: ["dis", "tress"], type: "syllables", soundsCount: 2 },
-      { word: "argue", parts: ["ar", "gue"], type: "syllables", soundsCount: 2 },
-      { word: "hippo", parts: ["hip", "po"], type: "syllables", soundsCount: 2 },
-      { word: "monkey", parts: ["mon", "key"], type: "syllables", soundsCount: 2 },
-      { word: "purchase", parts: ["pur", "chase"], type: "syllables", soundsCount: 2 },
-      { word: "zipper", parts: ["zip", "per"], type: "syllables", soundsCount: 2 },
-      { word: "packet", parts: ["pa", "cket"], type: "syllables", soundsCount: 2 },
-      { word: "fellow", parts: ["fel", "low"], type: "syllables", soundsCount: 2 },
-      { word: "pencil", parts: ["pen", "cil"], type: "syllables", soundsCount: 2 },
-      { word: "winter", parts: ["win", "ter"], type: "syllables", soundsCount: 2 }
-    ]
-  },
-  {
-    level: 8,
-    instruction: "Rearrange the syllables to spell the word you hear",
-    description: "Two and three syllable blends",
-    words: [
-      { word: "sitting", parts: ["sit", "ting"], type: "syllables", soundsCount: 2 },
-      { word: "person", parts: ["per", "son"], type: "syllables", soundsCount: 2 },
-      { word: "calendar", parts: ["cal", "en", "dar"], type: "syllables", soundsCount: 3 },
-      { word: "impress", parts: ["im", "press"], type: "syllables", soundsCount: 2 },
-      { word: "funny", parts: ["fun", "ny"], type: "syllables", soundsCount: 2 },
-      { word: "lollipop", parts: ["lo", "li", "pop"], type: "syllables", soundsCount: 3 },
-      { word: "family", parts: ["fa", "mi", "lee"], type: "syllables", soundsCount: 3 },
-      { word: "rabbit", parts: ["ra", "bit"], type: "syllables", soundsCount: 2 },
-      { word: "tomato", parts: ["to", "ma", "to"], type: "syllables", soundsCount: 3 },
-      { word: "place", parts: ["pl", "ace"], type: "syllables", soundsCount: 2 },
-      { word: "battery", parts: ["bat", "te", "ry"], type: "syllables", soundsCount: 3 },
-      { word: "buses", parts: ["bus", "es"], type: "syllables", soundsCount: 2 },
-      { word: "flamingo", parts: ["fla", "min", "go"], type: "syllables", soundsCount: 3 },
-      { word: "butterfly", parts: ["but", "ter", "fly"], type: "syllables", soundsCount: 3 },
-      { word: "music", parts: ["mu", "sic"], type: "syllables", soundsCount: 2 },
-      { word: "paper", parts: ["pa", "per"], type: "syllables", soundsCount: 2 },
-      { word: "telephone", parts: ["te", "le", "fone"], type: "syllables", soundsCount: 3 },
-      { word: "sponsor", parts: ["spon", "sor"], type: "syllables", soundsCount: 2 },
-      { word: "lemonade", parts: ["le", "mo", "nade"], type: "syllables", soundsCount: 3 }
-    ]
-  },
-  {
-    level: 9,
-    instruction: "Rearrange the syllables to spell the word you hear",
-    description: "Advanced three and four syllable words",
-    words: [
-      { word: "transform", parts: ["trans", "form"], type: "syllables", soundsCount: 2 },
-      { word: "photograph", parts: ["pho", "to", "graph"], type: "syllables", soundsCount: 3 },
-      { word: "punishment", parts: ["pu", "nish", "ment"], type: "syllables", soundsCount: 3 },
-      { word: "advancement", parts: ["ad", "vance", "ment"], type: "syllables", soundsCount: 3 },
-      { word: "uniform", parts: ["u", "ni", "form"], type: "syllables", soundsCount: 3 },
-      { word: "protection", parts: ["pro", "tec", "tion"], type: "syllables", soundsCount: 3 },
-      { word: "remember", parts: ["re", "mem", "ber"], type: "syllables", soundsCount: 3 },
-      { word: "confusion", parts: ["con", "fu", "sion"], type: "syllables", soundsCount: 3 },
-      { word: "distribute", parts: ["dis", "tri", "bute"], type: "syllables", soundsCount: 3 },
-      { word: "purposely", parts: ["pur", "pose", "ly"], type: "syllables", soundsCount: 3 },
-      { word: "incentive", parts: ["in", "cen", "tive"], type: "syllables", soundsCount: 3 },
-      { word: "appointment", parts: ["app", "oint", "ment"], type: "syllables", soundsCount: 3 },
-      { word: "radio", parts: ["ra", "di", "o"], type: "syllables", soundsCount: 3 },
-      { word: "invisible", parts: ["in", "vi", "si", "ble"], type: "syllables", soundsCount: 4 },
-      { word: "temptation", parts: ["tem", "ta", "tion"], type: "syllables", soundsCount: 3 },
-      { word: "attention", parts: ["at", "ten", "tion"], type: "syllables", soundsCount: 3 },
-      { word: "elephant", parts: ["e", "le", "phant"], type: "syllables", soundsCount: 3 },
-      { word: "helicopter", parts: ["he", "li", "cop", "ter"], type: "syllables", soundsCount: 4 },
-      { word: "elevator", parts: ["e", "le", "va", "ton"], type: "syllables", soundsCount: 4 },
-      { word: "umbrella", parts: ["um", "brel", "la"], type: "syllables", soundsCount: 3 },
-      { word: "banana", parts: ["ba", "na", "na"], type: "syllables", soundsCount: 3 }
-    ]
-  },
-  {
-    level: 10,
-    instruction: "Rearrange the syllables to spell the word you hear",
-    description: "Complex multi-syllable word construction",
-    words: [
-      { word: "nocturnally", parts: ["noc", "tur", "nal", "ly"], type: "syllables", soundsCount: 4 },
-      { word: "cafeteria", parts: ["ca", "fe", "te", "ria"], type: "syllables", soundsCount: 4 },
-      { word: "calculator", parts: ["cal", "cu", "la", "tor"], type: "syllables", soundsCount: 4 },
-      { word: "intelligent", parts: ["in", "tel", "li", "gent"], type: "syllables", soundsCount: 4 },
-      { word: "cemetery", parts: ["ce", "me", "te", "ry"], type: "syllables", soundsCount: 4 },
-      { word: "impossible", parts: ["im", "pos", "si", "ble"], type: "syllables", soundsCount: 4 },
-      { word: "celebration", parts: ["ce", "le", "bra", "tion"], type: "syllables", soundsCount: 4 },
-      { word: "vocabulary", parts: ["vo", "ca", "bu", "la", "ry"], type: "syllables", soundsCount: 5 },
-      { word: "simplicity", parts: ["sim", "pli", "ci", "ty"], type: "syllables", soundsCount: 4 },
-      { word: "cauliflower", parts: ["cau", "li", "flow", "er"], type: "syllables", soundsCount: 4 },
-      { word: "energetic", parts: ["en", "er", "ge", "tic"], type: "syllables", soundsCount: 4 },
-      { word: "university", parts: ["u", "ni", "ver", "si", "ty"], type: "syllables", soundsCount: 5 },
-      { word: "certificate", parts: ["cer", "ti", "fi", "cate"], type: "syllables", soundsCount: 4 },
-      { word: "calculation", parts: ["cal", "cu", "la", "tion"], type: "syllables", soundsCount: 4 },
-      { word: "electrician", parts: ["e", "lec", "tri", "cian"], type: "syllables", soundsCount: 4 },
-      { word: "elimination", parts: ["e", "li", "mi", "na", "tion"], type: "syllables", soundsCount: 5 },
-      { word: "macaroni", parts: ["ma", "ca", "ro", "ni"], type: "syllables", soundsCount: 4 },
-      { word: "association", parts: ["as", "so", "ci", "a", "tion"], type: "syllables", soundsCount: 5 },
-      { word: "imagination", parts: ["i", "ma", "gi", "na", "tion"], type: "syllables", soundsCount: 5 },
-      { word: "formulation", parts: ["for", "mu", "la", "tion"], type: "syllables", soundsCount: 4 },
-      { word: "disobedient", parts: ["dis", "o", "be", "di", "ent"], type: "syllables", soundsCount: 5 }
-    ]
-  }
-];
+// Global list of IPA phonemes and syllables derived from the audited dataset for distractor selection
+const ALL_AVAILABLE_PHONEMES: string[] = Array.from(
+  new Set(soundSorterLevelData.flatMap((l) => l.words.flatMap((w) => w.parts)))
+);
 
 // Fisher-Yates shuffle helper
 function shuffleArray<T>(arr: T[]): T[] {
@@ -356,16 +60,30 @@ export default function SoundSorter() {
 
   const startTimeRef = useRef<number>(Date.now());
 
-  // Speak text using pre-fetched audio or fallback
+  const resolveTTSText = (sound: string, contentType: AudioContentType = 'word'): string => {
+    if (contentType === 'phoneme' || sound.startsWith('/')) {
+      const partType = sound.startsWith('/') ? 'phonemes' : 'syllables';
+      return formatSoundSorterPartForTTS(sound, partType);
+    }
+    return sound.trim().toLowerCase();
+  };
+
+  // Speak text using pre-fetched Azure audio (no browser speechSynthesis fallback)
   const speak = (sound: string, contentType: AudioContentType = 'word') => {
-    const cached = audioCache[sound];
+    const ttsText = resolveTTSText(sound, contentType);
+    const cached = audioCache[ttsText];
+    const playStrictAzure = () => {
+      playAzureAudio(ttsText, false, 'word', { disableBrowserFallback: true }).catch((err) => {
+        console.error('[SoundSorter] Azure audio playback failed:', err);
+        toast.error('Audio playback failed. Please try again.');
+      });
+    };
+
     if (cached) {
       cached.currentTime = 0; // Reset to start
-      Promise.resolve(cached.play()).catch(() => {
-        playAzureAudio(sound, false, contentType);
-      });
+      Promise.resolve(cached.play()).catch(playStrictAzure);
     } else {
-      playAzureAudio(sound, false, contentType);
+      playStrictAzure();
     }
   };
 
@@ -447,18 +165,21 @@ export default function SoundSorter() {
       if (!currentQ) return;
 
       const newEntries: Record<string, HTMLAudioElement> = {};
-      const soundsToFetch = [...availableSounds.map(s => s.text), currentQ.word];
+      const soundsToFetch = [
+        ...availableSounds.map((s) => resolveTTSText(s.text, 'phoneme')),
+        resolveTTSText(currentQ.word, 'word'),
+      ];
 
-      for (const sound of soundsToFetch) {
-        if (!audioCache[sound] && !newEntries[sound]) {
-          const url = await fetchTTSAudio(sound);
+      for (const ttsText of soundsToFetch) {
+        if (!audioCache[ttsText] && !newEntries[ttsText]) {
+          const url = await fetchTTSAudio(ttsText, false, 'word');
           if (url) {
             if (!active) {
               URL.revokeObjectURL(url);
               continue;
             }
             createdUrls.push(url);
-            newEntries[sound] = new Audio(url);
+            newEntries[ttsText] = new Audio(url);
           }
         }
       }

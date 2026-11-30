@@ -31,6 +31,11 @@ import {
   SOUND_TRAIL_PHONEME_LEXICON,
 } from '@/utils/soundTrailPhonemes';
 import { soundSyncData } from '@/data/soundSyncData';
+import {
+  soundSorterLevelData,
+  SOUND_SORTER_IPA_MAP,
+  formatSoundSorterPartForTTS,
+} from '@/data/soundSorterData';
 import gameData from '@/data/gameData.json' with { type: 'json' };
 
 test('validatePasswordStrength enforces complexity without breaking valid strong passwords', () => {
@@ -390,4 +395,65 @@ test('Sound Trail dataset uses real English words, valid phoneme counts, and con
       }
     }
   }
+});
+
+test('Sound Sorter dataset preserves all 10 levels, 194 words, accurate IPA phonemes, and syllable breakdowns', () => {
+  assert.equal(soundSorterLevelData.length, 10);
+  assert.deepEqual(
+    soundSorterLevelData.map((l) => l.level),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  );
+
+  const totalWords = soundSorterLevelData.reduce((sum, l) => sum + l.words.length, 0);
+  assert.equal(totalWords, 194);
+
+  // Levels 1-6: IPA phonemes without artificial consonant vowels
+  for (const lvl of soundSorterLevelData.slice(0, 6)) {
+    for (const item of lvl.words) {
+      assert.equal(item.type, 'phonemes');
+      assert.equal(item.parts.length, item.soundsCount, `Mismatch for ${item.word} in Level ${lvl.level}`);
+      for (const p of item.parts) {
+        assert.ok(SOUND_SORTER_IPA_MAP[p], `Missing IPA map for ${p} in ${item.word} (L${lvl.level})`);
+        const ssml = formatSoundSorterPartForTTS(p, 'phonemes');
+        assert.match(ssml, /^<phoneme alphabet="ipa" ph="[^"]+">[^<]+<\/phoneme>$/);
+        assert.equal(ssml.includes('tuh'), false);
+        assert.equal(ssml.includes('puh'), false);
+        assert.equal(ssml.includes('kuh'), false);
+      }
+    }
+  }
+
+  // Levels 7-10: Syllable breakdowns
+  for (const lvl of soundSorterLevelData.slice(6)) {
+    for (const item of lvl.words) {
+      assert.equal(item.type, 'syllables');
+      assert.equal(item.parts.length, item.soundsCount, `Mismatch for ${item.word} in Level ${lvl.level}`);
+      for (const syl of item.parts) {
+        const tts = formatSoundSorterPartForTTS(syl, 'syllables');
+        assert.ok(tts.length > 0);
+      }
+    }
+  }
+
+  // Spot-check audited phoneme and syllable corrections
+  const box = soundSorterLevelData[1].words.find((w) => w.word === 'BOX');
+  assert.deepEqual(box?.parts, ['/b/', '/ɒ/', '/k/', '/s/']);
+  assert.equal(box?.soundsCount, 4);
+
+  const gang = soundSorterLevelData[3].words.find((w) => w.word === 'GANG');
+  assert.deepEqual(gang?.parts, ['/ɡ/', '/æ/', '/ŋ/']);
+  assert.equal(gang?.soundsCount, 3);
+
+  const toss = soundSorterLevelData[5].words.find((w) => w.word === 'TOSS');
+  assert.deepEqual(toss?.parts, ['/t/', '/ɒ/', '/s/']);
+  assert.equal(toss?.soundsCount, 3);
+
+  const plastic = soundSorterLevelData[6].words.find((w) => w.word === 'plastic');
+  assert.deepEqual(plastic?.parts, ['plas', 'tic']);
+
+  const elevator = soundSorterLevelData[8].words.find((w) => w.word === 'elevator');
+  assert.deepEqual(elevator?.parts, ['el', 'e', 'va', 'tor']);
+
+  const vocab = soundSorterLevelData[9].words.find((w) => w.word === 'vocabulary');
+  assert.deepEqual(vocab?.parts, ['vo', 'cab', 'u', 'lar', 'y']);
 });
