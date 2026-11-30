@@ -23,6 +23,11 @@ import { scrubTelemetryText } from '@/lib/monitoring';
 import { soundPopData } from '@/data/soundPopData';
 import { positionPilotData } from '@/data/positionPilotData';
 import { soundTrailData } from '@/data/soundTrailData';
+import {
+  compareWordPhonemes,
+  getWordPhonemes,
+  SOUND_TRAIL_PHONEME_LEXICON,
+} from '@/utils/soundTrailPhonemes';
 import { soundSyncData } from '@/data/soundSyncData';
 import gameData from '@/data/gameData.json' with { type: 'json' };
 
@@ -276,4 +281,79 @@ test('Position Pilot dataset preserves all 10 levels, 266 questions, word lists,
   assert.equal(positionPilotData[7].questions[0].visiblePhoneticNotation, '/ai/');
   assert.equal(positionPilotData[7].questions[0].spokenPronunciationCue, 'Ay');
   assert.equal(positionPilotData[7].questions[0].correctPosition, 'BEGINNING');
+});
+
+test('Sound Trail phonemic engine validates phoneme sequences and single-phoneme transitions', () => {
+  assert.deepEqual(compareWordPhonemes('CAT', 'CAP'), {
+    valid: true,
+    phonemeCount1: 3,
+    phonemeCount2: 3,
+    changedPositions: [3],
+    changedPosition: 3,
+  });
+  assert.deepEqual(compareWordPhonemes('FLOAT', 'FLEET'), {
+    valid: true,
+    phonemeCount1: 4,
+    phonemeCount2: 4,
+    changedPositions: [3],
+    changedPosition: 3,
+  });
+  assert.deepEqual(compareWordPhonemes('CLINK', 'CLANK'), {
+    valid: true,
+    phonemeCount1: 5,
+    phonemeCount2: 5,
+    changedPositions: [3],
+    changedPosition: 3,
+  });
+  // Detects 2-phoneme change (e.g. US /ʌ s/ vs AS /æ z/)
+  const multiChange = compareWordPhonemes('CAT', 'BUG');
+  assert.equal(multiChange.valid, false);
+  assert.equal(multiChange.changedPositions.length, 3);
+});
+
+test('Sound Trail dataset uses real English words, valid phoneme counts, and continuous 1-phoneme chains across all 10 levels', () => {
+  assert.equal(soundTrailData.length, 10);
+  assert.deepEqual(
+    soundTrailData.map((l) => l.level),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  );
+  assert.deepEqual(
+    soundTrailData.map((l) => l.phonemeCount),
+    [2, 3, 3, 3, 4, 4, 4, 4, 4, 5]
+  );
+
+  const disallowedNonWords = new Set(['PLAT', 'BLENT', 'DRAM', 'CAS', 'MAS', 'MIS', 'FID', 'RONCH', 'TONCH', 'DREEP', 'FREEP']);
+
+  for (const level of soundTrailData) {
+    assert.equal(level.chains.length, 4);
+    for (const chain of level.chains) {
+      assert.equal(chain.words.length, level.nodeCount);
+      assert.equal(chain.positions.length, chain.words.length - 1);
+
+      for (const word of chain.words) {
+        assert.equal(disallowedNonWords.has(word.toUpperCase()), false, `Unexpected non-word: ${word}`);
+        const phonemes = getWordPhonemes(word);
+        assert.ok(phonemes, `Missing phoneme entry for ${word} in Level ${level.level}`);
+        assert.equal(
+          phonemes.length,
+          level.phonemeCount,
+          `Word ${word} in Level ${level.level} has ${phonemes.length} phonemes, expected ${level.phonemeCount}`
+        );
+        assert.ok(SOUND_TRAIL_PHONEME_LEXICON[word.toUpperCase()]);
+      }
+
+      for (let i = 0; i < chain.words.length - 1; i++) {
+        const w1 = chain.words[i];
+        const w2 = chain.words[i + 1];
+        const expectedPos = chain.positions[i];
+        const cmp = compareWordPhonemes(w1, w2);
+        assert.equal(cmp.valid, true, `Invalid transition ${w1} -> ${w2} in Level ${level.level}: ${cmp.reason}`);
+        assert.equal(
+          cmp.changedPosition,
+          expectedPos,
+          `Position mismatch for ${w1} -> ${w2} in Level ${level.level}: got ${cmp.changedPosition}, expected ${expectedPos}`
+        );
+      }
+    }
+  }
 });

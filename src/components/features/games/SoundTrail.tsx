@@ -141,7 +141,8 @@ export default function SoundTrail() {
 
   // TTS Speech Synthesis Engine (Single play, slowed rate)
   const speakWord = (word: string, contentType: AudioContentType = 'word'): Promise<void> => {
-    return playAzureAudio(word, false, contentType);
+    const textToSpeak = contentType === 'word' ? word.trim().toLowerCase() : word;
+    return playAzureAudio(textToSpeak, false, contentType);
   };
 
   // Single-play node audio click handler

@@ -29,7 +29,7 @@ export const soundTrailData: SoundTrailLevel[] = [
       { words: ["ON", "IN", "IT"], positions: [1, 2] },
       { words: ["AT", "IT", "IN"], positions: [1, 2] },
       { words: ["AM", "AN", "ON"], positions: [2, 1] },
-      { words: ["UP", "US", "AS"], positions: [2, 1] }
+      { words: ["ME", "MY", "BY"], positions: [2, 1] }
     ]
   },
   {
@@ -110,7 +110,7 @@ export const soundTrailData: SoundTrailLevel[] = [
     chains: [
       { words: ["SLIP", "CLIP", "FLIP", "FLAP", "FLAT", "FLOAT", "FLEET"], positions: [1, 1, 3, 4, 3, 3] },
       { words: ["SLIP", "SLIT", "SLOT", "SPOT", "SPIT", "SPIN", "SPAN"], positions: [4, 3, 2, 3, 4, 3] },
-      { words: ["TRIP", "TRAP", "TRAM", "DRAM", "DRAG", "BRAG", "BRAT"], positions: [3, 4, 1, 4, 1, 4] },
+      { words: ["TRIP", "TRAP", "TRAM", "CRAM", "CRAB", "GRAB", "GRAD"], positions: [3, 4, 1, 4, 1, 4] },
       { words: ["CLAP", "CLIP", "SLIP", "SLIT", "SLOT", "PLOT", "PLOD"], positions: [3, 1, 4, 3, 1, 4] }
     ]
   },
@@ -130,7 +130,7 @@ export const soundTrailData: SoundTrailLevel[] = [
       { words: ["BAND", "BEND", "BENT", "RENT"], positions: [2, 4, 1] },
       { words: ["RENT", "TENT", "TINT", "TINS"], positions: [1, 2, 4] },
       { words: ["TINS", "PINS", "PANS", "PANT"], positions: [1, 2, 4] },
-      { words: ["PANT", "PAST", "POST", "LOST"], positions: [3, 2, 1] }
+      { words: ["PANT", "PAST", "POST", "HOST"], positions: [3, 2, 1] }
     ]
   },
   {
@@ -147,7 +147,7 @@ export const soundTrailData: SoundTrailLevel[] = [
       { x: 85, y: 30 }
     ],
     chains: [
-      { words: ["CLAD", "CLAN", "PLAN", "PLAT", "FLAT"], positions: [4, 1, 4, 1] },
+      { words: ["CLAD", "CLAN", "CLAP", "FLAP", "FLAT"], positions: [4, 4, 1, 4] },
       { words: ["FLAT", "FLAP", "FLIP", "CLIP", "SLIP"], positions: [4, 3, 1, 1] },
       { words: ["SLIP", "SLIT", "SLOT", "PLOT", "PLOD"], positions: [4, 3, 1, 4] },
       { words: ["PLOD", "PLOP", "PROP", "DROP", "DRIP"], positions: [4, 2, 1, 3] }
@@ -168,7 +168,7 @@ export const soundTrailData: SoundTrailLevel[] = [
       { x: 85, y: 70 }
     ],
     chains: [
-      { words: ["FIST", "FAST", "PAST", "POST", "LOST", "LAST"], positions: [2, 1, 2, 1, 2] },
+      { words: ["FIST", "FAST", "PAST", "POST", "MOST", "HOST"], positions: [2, 1, 2, 1, 1] },
       { words: ["LAST", "LUST", "DUST", "DUSK", "DESK", "DISK"], positions: [2, 1, 4, 2, 2] },
       { words: ["DISK", "RISK", "RINK", "SINK", "SUNK", "BUNK"], positions: [1, 3, 1, 2, 1] },
       { words: ["CAMP", "RAMP", "RUMP", "BUMP", "LUMP", "LIMP"], positions: [1, 2, 1, 1, 2] }
@@ -191,7 +191,7 @@ export const soundTrailData: SoundTrailLevel[] = [
     chains: [
       { words: ["DRIP", "DROP", "PROP", "PLOP", "PLOT", "SLOT"], positions: [3, 1, 2, 4, 1] },
       { words: ["SLOT", "SLIT", "SLIP", "CLIP", "CLAP", "CLAN"], positions: [3, 4, 1, 3, 4] },
-      { words: ["CLAN", "PLAN", "PLAT", "FLAT", "FLAP", "FLIP"], positions: [1, 4, 1, 4, 3] },
+      { words: ["CLAN", "CLAP", "FLAP", "FLAT", "FLIT", "FLIP"], positions: [4, 1, 4, 3, 4] },
       { words: ["FLIP", "FLIT", "FLAT", "SLAT", "SLIT", "SPIT"], positions: [4, 3, 1, 3, 2] }
     ]
   },
@@ -214,8 +214,8 @@ export const soundTrailData: SoundTrailLevel[] = [
     chains: [
       { words: ["CLINK", "CLANK", "BLANK", "BLINK", "SLINK", "SLUNK", "FLUNK", "FLANK"], positions: [3, 1, 3, 1, 3, 1, 3] },
       { words: ["PLANK", "PRANK", "FRANK", "FLANK", "FLUNK", "PLUNK", "PLINK", "CLINK"], positions: [2, 1, 2, 3, 1, 3, 1] },
-      { words: ["BLENT", "BLEND", "BLIND", "BLOND", "BLAND", "BRAND", "GRAND", "GRANT"], positions: [5, 3, 3, 3, 2, 1, 5] },
-      { words: ["CLINK", "BLINK", "BLANK", "BLAND", "BRAND", "GRAND", "GRANT", "GRUNT"], positions: [1, 3, 5, 2, 1, 5, 3] }
+      { words: ["BLEND", "BLIND", "BLOND", "BLAND", "BRAND", "GRAND", "GRANT", "GRUNT"], positions: [3, 3, 3, 2, 1, 5, 3] },
+      { words: ["CLINK", "BLINK", "BLANK", "FLANK", "FRANK", "PRANK", "PLANK", "PLUNK"], positions: [1, 3, 1, 2, 1, 2, 3] }
     ]
   }
 ];
