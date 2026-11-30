@@ -43,7 +43,7 @@ interface Game {
 }
 
 const GAMES: Game[] = [
-  { id: 'phoneme-pop', name: 'Phoneme Pop' },
+  { id: 'sound-pop', name: 'Sound Pop' },
   { id: 'position-pilot', name: 'Position Pilot' },
   { id: 'sound-trail', name: 'Sound Trail' },
   { id: 'sound-synk', name: 'Sound Synk' },

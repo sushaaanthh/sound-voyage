@@ -9,6 +9,7 @@ const SESSION_STORAGE_KEYS = [
 ];
 
 export const ALLOWED_GAME_IDS = [
+  'sound-pop',
   'phoneme-pop',
   'position-pilot',
   'sound-trail',
@@ -81,6 +82,8 @@ export function isLevelUnlockedForProgressor(
 
   const getKeysForLevel = (lvl: number) => {
     const keys = [`${gameId}-${lvl}`];
+    if (gameId === 'sound-pop') keys.push(`phoneme-pop-${lvl}`);
+    if (gameId === 'phoneme-pop') keys.push(`sound-pop-${lvl}`);
     if (gameId === 'sound-sync') keys.push(`sound-synk-${lvl}`);
     if (gameId === 'sound-synk') keys.push(`sound-sync-${lvl}`);
     return keys;

@@ -5,14 +5,15 @@ import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
-import { phonemePopData } from '@/data/phonemePopData';
+import { soundPopData } from '@/data/soundPopData';
 import { positionPilotData } from '@/data/positionPilotData';
 import { soundTrailData } from '@/data/soundTrailData';
 import { soundSyncData } from '@/data/soundSyncData';
 
 // Dynamic max levels per game (derived from data array lengths)
 const GAME_MAX_LEVELS: Record<string, number> = {
-  'phoneme-pop': phonemePopData.length,
+  'sound-pop': soundPopData.length,
+  'phoneme-pop': soundPopData.length,
   'position-pilot': positionPilotData.length,
   'sound-trail': soundTrailData.length,
   'sound-synk': soundSyncData.length,
@@ -22,7 +23,7 @@ const GAME_MAX_LEVELS: Record<string, number> = {
 export default function ResultScreen() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { saveGameResult, awardBadgeToUser, earnedBadges, progressorId: contextProgressorId } = useGameSession();
+  const { saveGameResult, awardBadgeToUser, earnedBadges } = useGameSession();
 
   const state = location.state || {};
   const score = typeof state.score === 'number' ? state.score : 0;
@@ -33,9 +34,8 @@ export default function ResultScreen() {
   );
 
   const timeTaken = typeof state.timeTaken === 'string' ? state.timeTaken : '00:00';
-  const gameId = typeof state.gameId === 'string' ? state.gameId : 'phoneme-pop';
+  const gameId = typeof state.gameId === 'string' ? state.gameId : 'sound-pop';
   const level = typeof state.level === 'number' ? state.level : 1;
-  const progressorId = contextProgressorId || (typeof state.progressorId === 'string' ? state.progressorId : 'demo');
 
   const accuracy = typeof state.accuracyPercentage === 'number'
     ? state.accuracyPercentage
@@ -50,7 +50,8 @@ export default function ResultScreen() {
   const [showCelebrationModal, setShowCelebrationModal] = useState(false);
 
   const gameNames: Record<string, string> = {
-    'phoneme-pop': 'Phoneme Pop',
+    'sound-pop': 'Sound Pop',
+    'phoneme-pop': 'Sound Pop',
     'position-pilot': 'Position Pilot',
     'sound-trail': 'Sound Trail',
     'sound-synk': 'Sound Synk',
@@ -162,9 +163,8 @@ export default function ResultScreen() {
   }, [accuracy, level]);
 
   const handleContinue = () => {
-    navigate(`/progressor/${progressorId}`, {
-      state: { selectedGame: gameId }
-    });
+    const canonicalGameId = gameId === 'phoneme-pop' ? 'sound-pop' : gameId;
+    navigate(`/${canonicalGameId}/levels`);
   };
 
   return (
@@ -220,9 +220,8 @@ export default function ResultScreen() {
             <button
               onClick={() => {
                 if (accuracy >= 60) {
-                  navigate(`/progressor/${progressorId}`, {
-                    state: { selectedGame: gameId }
-                  });
+                  const canonicalGameId = gameId === 'phoneme-pop' ? 'sound-pop' : gameId;
+                  navigate(`/${canonicalGameId}/levels`);
                 } else {
                   navigate(`/game/${gameId}/${level}`, {
                     state: { missedWords }

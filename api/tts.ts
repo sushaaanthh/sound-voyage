@@ -309,26 +309,52 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
 }
 
 const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
+  'b': 'buh',
+  'c': 'kuh',
+  'k': 'kuh',
+  'd': 'duh',
+  'f': 'fff',
+  'g': 'guh',
+  'h': 'huh',
+  'j': 'juh',
+  'l': 'lll',
+  'm': 'mmm',
+  'n': 'nnn',
+  'p': 'puh',
+  'r': 'ruh',
+  's': 'sss',
+  't': 'tuh',
+  'w': 'wuh',
+  'z': 'zzz',
   'sh': 'shh',
-  'th': 'th',
-  'ch': 'ch',
-  'sp': 'sp',
-  'ae': 'aa',
-  'a': 'aa',
+  'th': 'thh',
+  'ch': 'chuh',
+  'sp': 'spuh',
+  'tr': 'truh',
+  'cl': 'kluh',
+  'pr': 'pruh',
+  'fl': 'fluh',
+  'bl': 'bluh',
+  'sw': 'swuh',
+  'pl': 'pluh',
+  'cr': 'kruh',
+  'fi': 'fih',
+  'ae': 'aah',
+  'a': 'aah',
   'i': 'ih',
-  'o': 'aw',
-  'u': 'uh',
+  'o': 'aww',
+  'u': 'uhh',
+  'ee': 'eee',
 };
 
 export function formatSSMLBody(text: string, isPhoneme: boolean): string {
   const cleanText = sanitizeControlChars(text);
 
   if (isPhoneme) {
-    const clean = cleanText.replace(/^\/+|\/+$/g, '').toLowerCase();
+    const clean = cleanText.replace(/\//g, '').trim().toLowerCase().replace(/^(hard|short|soft|long)\s+/, '');
     if (MULTI_OR_VOWEL_PHONEMES[clean]) {
       return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${escapeXml(clean)}</sub>`;
     }
-    // Single-letter phonemes (/b/, /c/, /d/, etc.): Speak directly without IPA tags
     return escapeXml(clean);
   }
 

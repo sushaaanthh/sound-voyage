@@ -22,8 +22,8 @@ interface Game {
 
 const GAMES: Game[] = [
   {
-    id: 'phoneme-pop',
-    name: 'Phoneme Pop',
+    id: 'sound-pop',
+    name: 'Sound Pop',
     icon: Target,
     description: 'Identify words with target sounds',
     color: 'from-red-400 to-pink-500',
@@ -59,11 +59,14 @@ const GAMES: Game[] = [
 ];
 
 export default function ProgressorDashboard() {
-  const { progressorId } = useParams();
+  const { progressorId: routeProgressorId, gameId: routeGameId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const { completedLevels, assignedLevels, earnedBadges, progressorId: contextProgressorId, setProgressor, updateSession } = useGameSession();
 
   const [isVerifying, setIsVerifying] = useState(true);
+  const [verifiedProgressorId, setVerifiedProgressorId] = useState<string | null>(null);
+  const progressorId = routeProgressorId || verifiedProgressorId || contextProgressorId || '';
 
   // Secure Route Guard & IDOR Prevention
   useEffect(() => {
@@ -93,14 +96,26 @@ export default function ProgressorDashboard() {
           return;
         }
 
-        if (progressorId !== trueProfile.id) {
-          recordSecurityEvent('access_denied', 'denied', { targetType: 'progressor_idor', targetId: progressorId });
+        if (routeProgressorId && routeProgressorId !== trueProfile.id) {
+          recordSecurityEvent('access_denied', 'denied', { targetType: 'progressor_idor', targetId: routeProgressorId });
           toast.error('Access denied: You do not have permission to view this dashboard.');
           // Redirect the user to their own authorized URL
           navigate(`/progressor/${trueProfile.id}`, { replace: true });
           return;
         }
 
+        if (routeGameId) {
+          if (routeGameId === 'phoneme-pop') {
+            navigate('/sound-pop/levels', { replace: true });
+            return;
+          }
+          if (!GAMES.some((g) => g.id === routeGameId)) {
+            navigate(`/progressor/${trueProfile.id}`, { replace: true });
+            return;
+          }
+        }
+
+        setVerifiedProgressorId(trueProfile.id);
         setIsVerifying(false);
       } catch (err) {
         console.error('IDOR check error:', err);
@@ -109,9 +124,8 @@ export default function ProgressorDashboard() {
     };
 
     checkOwnership();
-  }, [progressorId, navigate]);
+  }, [routeProgressorId, routeGameId, navigate]);
 
-  const { completedLevels, assignedLevels, earnedBadges, setProgressor, updateSession } = useGameSession();
   const safeCompletedLevels = Array.isArray(completedLevels) ? completedLevels : [];
   const safeAssignedLevels = Array.isArray(assignedLevels) ? assignedLevels : [];
 
@@ -125,7 +139,7 @@ export default function ProgressorDashboard() {
   }, [earnedBadges]);
 
   const [selectedGame, setSelectedGame] = useState<string | null>(() => {
-    return location.state?.selectedGame || null;
+    return routeGameId || location.state?.selectedGame || null;
   });
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -267,12 +281,16 @@ export default function ProgressorDashboard() {
     };
   }, [isVerifying, progressorId, setProgressor, updateSession]);
 
-  // Pre-select game if returning from result screen
+  // Sync selectedGame with URL /:gameId/levels or navigation state
   useEffect(() => {
-    if (location.state?.selectedGame) {
+    if (routeGameId && GAMES.some((g) => g.id === routeGameId)) {
+      setSelectedGame(routeGameId);
+    } else if (location.state?.selectedGame) {
       setSelectedGame(location.state.selectedGame);
+    } else if (!routeGameId) {
+      setSelectedGame(null);
     }
-  }, [location.state]);
+  }, [routeGameId, location.state]);
 
   // Derive notifications from assigned levels
   useEffect(() => {
@@ -522,7 +540,7 @@ export default function ProgressorDashboard() {
               return (
                 <button
                   key={game.id}
-                  onClick={() => setSelectedGame(game.id)}
+                  onClick={() => navigate(`/${game.id}/levels`)}
                   className="group bg-card rounded-[1.5rem] sm:rounded-[2rem] border border-border p-6 md:p-8 hover:shadow-2xl hover:scale-105 active:scale-95 transition-all duration-300 text-left overflow-hidden relative animate-in fade-in slide-in-from-bottom-4"
                   style={{ animationDelay: `${index * 100}ms` }}
                 >
@@ -541,7 +559,12 @@ export default function ProgressorDashboard() {
         ) : (
           <div>
             <button
-              onClick={() => setSelectedGame(null)}
+              onClick={() => {
+                setSelectedGame(null);
+                if (progressorId) {
+                  navigate(`/progressor/${progressorId}`);
+                }
+              }}
               className="mb-6 md:mb-8 px-5 md:px-6 py-2.5 md:py-3 rounded-[1.25rem] md:rounded-[1.5rem] bg-secondary hover:bg-muted hover:scale-105 active:scale-95 transition-all duration-300 border border-border text-foreground text-sm font-bold"
             >
               ← Back to Games

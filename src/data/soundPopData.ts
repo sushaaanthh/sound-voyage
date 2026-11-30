@@ -1,3 +1,5 @@
+import { formatSoundPopQuestionText, getPronunciationCue } from '@/utils/audioUtils';
+
 export interface PhonemeQuestionOption {
   label: string;
   isCorrect: boolean;
@@ -8,7 +10,13 @@ export interface PhonemeQuestion {
   word?: string;       // Used for binary-single, multiple-choice, select-all
   word1?: string;      // Used for binary-dual
   word2?: string;      // Used for binary-dual
-  targetSound?: string; // Optional target sound override per question
+  targetSound?: string; // Target sound (e.g. /b/, /k/, /sh/)
+  pronunciationCue?: string; // Spoken cue (e.g. Buh, Kuh, Shh)
+  grapheme?: string;   // Spelling representation (e.g. c, k, c / k / ck)
+  exampleWords?: string[]; // Representative words demonstrating the sound
+  questionText?: string; // Preformatted concise kid-friendly prompt
+  answerOptions?: string[]; // Normalized answer choices
+  audioText?: string;  // Text/cue spoken for the audio button
   correctAnswer?: 'yes' | 'no' | string; // Used for binary mechanics or single choice
   correctAnswers?: string[]; // Used for multi-select / Level 7 multi-select
   options?: (PhonemeQuestionOption | string)[]; // Used for multiple-choice / select-all / multi-select
@@ -24,8 +32,8 @@ export interface PhonemeLevel {
   questions: PhonemeQuestion[];
 }
 
-export const phonemePopLevel3Data = [
-  { targetSound: '/c/', options: ['cat', 'balloon', 'ship', 'table'], correctAnswer: 'cat' },
+export const soundPopLevel3Data = [
+  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'c', options: ['cat', 'balloon', 'ship', 'table'], correctAnswer: 'cat' },
   { targetSound: '/m/', options: ['clock', 'dog', 'map', 'cake'], correctAnswer: 'map' },
   { targetSound: '/f/', options: ['dance', 'rabbit', 'milk', 'fish'], correctAnswer: 'fish' },
   { targetSound: '/d/', options: ['doll', 'man', 'sun', 'apple'], correctAnswer: 'doll' },
@@ -42,12 +50,12 @@ export const phonemePopLevel3Data = [
   { targetSound: '/z/', options: ['tub', 'grass', 'frog', 'zebra'], correctAnswer: 'zebra' },
   { targetSound: '/s/', options: ['sock', 'glove', 'tie', 'ring'], correctAnswer: 'sock' },
   { targetSound: '/b/', options: ['cap', 'king', 'diamond', 'bucket'], correctAnswer: 'bucket' },
-  { targetSound: '/c/', options: ['one', 'dolphin', 'finger', 'cot'], correctAnswer: 'cot' },
+  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'c', options: ['one', 'dolphin', 'finger', 'cot'], correctAnswer: 'cot' },
   { targetSound: '/r/', options: ['lock', 'key', 'rock', 'desk'], correctAnswer: 'rock' },
   { targetSound: '/f/', options: ['feet', 'chips', 'clock', 'cake'], correctAnswer: 'feet' }
 ];
 
-export const phonemePopLevel5Data = [
+export const soundPopLevel5Data = [
   { targetSound: '/ch/', options: ['tease', 'beach', 'button', 'camel'], correctAnswer: 'beach' },
   { targetSound: '/w/', options: ['apron', 'monkey', 'down', 'balloon'], correctAnswer: 'down' },
   { targetSound: '/sp/', options: ['crisp', 'winter', 'afternoon', 'behind'], correctAnswer: 'crisp' },
@@ -58,7 +66,7 @@ export const phonemePopLevel5Data = [
   // Level 5 item 8: both 'Map' and 'ant' are valid answers. Handled via correctAnswers: ['Map', 'ant']
   { targetSound: '/ae/', options: ['Map', 'bake', 'ant', 'allow'], correctAnswer: 'Map', correctAnswers: ['Map', 'ant'] },
   { targetSound: '/i/', options: ['ink', 'pet', 'bell', 'sheep'], correctAnswer: 'ink' },
-  { targetSound: '/c/', options: ['near', 'mango', 'same', 'ask'], correctAnswer: 'ask' },
+  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'k', options: ['near', 'mango', 'same', 'ask'], correctAnswer: 'ask' },
   { targetSound: '/l/', options: ['break', 'band', 'ball', 'take'], correctAnswer: 'ball' },
   { targetSound: '/n/', options: ['Bend', 'belt', 'cattle', 'free'], correctAnswer: 'Bend' },
   { targetSound: '/m/', options: ['after', 'white', 'batter', 'lemon'], correctAnswer: 'lemon' },
@@ -71,8 +79,8 @@ export const phonemePopLevel5Data = [
   { targetSound: '/a/', options: ['air', 'ate', 'fame', 'ant'], correctAnswer: 'ant' }
 ];
 
-export const phonemePopLevel6Data = [
-  { targetSound: '/k/', options: ['brick', 'sand', 'back', 'cake'], correctAnswers: ['brick', 'back', 'cake'] },
+export const soundPopLevel6Data = [
+  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'c / k / ck', options: ['brick', 'sand', 'back', 'cake'], correctAnswers: ['brick', 'back', 'cake'] },
   { targetSound: '/ch/', options: ['church', 'disc', 'damp', 'bench'], correctAnswers: ['church', 'bench'] },
   { targetSound: '/tr/', options: ['arrow', 'brick', 'truck', 'ring'], correctAnswers: ['truck'] },
   { targetSound: '/th/', options: ['bring', 'bite', 'think', 'birth'], correctAnswers: ['think', 'birth'] },
@@ -87,7 +95,7 @@ export const phonemePopLevel6Data = [
   { targetSound: '/cr/', options: ['bench', 'crayon', 'crack', 'brick'], correctAnswers: ['crayon', 'crack'] }
 ];
 
-export const phonemePopLevel7Data = [
+export const soundPopLevel7Data = [
   { targetSound: '/k/', options: ['car', 'jacket', 'girl', 'desk'], correctAnswer: 'desk' },
   { targetSound: '/m/', options: ['milk', 'drum', 'hand', 'sea'], correctAnswer: 'drum' },
   { targetSound: '/ee/', options: ['bee', 'seal', 'eel', 'fire'], correctAnswer: 'bee' },
@@ -99,7 +107,7 @@ export const phonemePopLevel7Data = [
   { targetSound: '/s/', options: ['school', 'horse', 'mouth', 'neck'], correctAnswer: 'horse' },
   { targetSound: '/ee/', options: ['monkey', 'ink', 'fish', 'bill'], correctAnswer: 'monkey' },
   { targetSound: '/n/', options: ['bin', 'lake', 'night', 'sea'], correctAnswer: 'bin' },
-  { targetSound: 'hard /g/', options: ['hand', 'fig', 'bark', 'glass'], correctAnswer: 'fig' },
+  { targetSound: '/g/', pronunciationCue: 'Guh', grapheme: 'g', options: ['hand', 'fig', 'bark', 'glass'], correctAnswer: 'fig' },
   { targetSound: '/n/', options: ['green', 'blue', 'red', 'black'], correctAnswer: 'green' },
   { targetSound: '/b/', options: ['book', 'lamb', 'plum', 'brick'], correctAnswer: 'lamb' },
   { targetSound: '/d/', options: ['black', 'desk', 'hand', 'dog'], correctAnswer: 'hand' },
@@ -110,7 +118,7 @@ export const phonemePopLevel7Data = [
   { targetSound: '/t/', options: ['teeth', 'bat', 'train', 'kettle'], correctAnswer: 'bat' }
 ];
 
-export const phonemePopLevel8Data = [
+export const soundPopLevel8Data = [
   { targetSound: 'short /ae/', word: 'Cap', correctAnswer: 'YES' },
   { targetSound: 'short /ae/', word: 'Bun', correctAnswer: 'NO' },
   { targetSound: 'short /ae/', word: 'Rat', correctAnswer: 'YES' },
@@ -133,7 +141,7 @@ export const phonemePopLevel8Data = [
   { targetSound: 'short /ae/', word: 'Shape', correctAnswer: 'NO' }
 ];
 
-export const phonemePopLevel9Data = [
+export const soundPopLevel9Data = [
   { targetSound: '/sh/', word: 'Rush', correctAnswer: 'yes' },
   { targetSound: '/sh/', word: 'Share', correctAnswer: 'yes' },
   { targetSound: '/sh/', word: 'Sweet', correctAnswer: 'no' },
@@ -166,7 +174,7 @@ export const phonemePopLevel9Data = [
   { targetSound: '/sh/', word: 'Down', correctAnswer: 'no' }
 ];
 
-export const phonemePopLevel10Data = [
+export const soundPopLevel10Data = [
   { targetSound: '/n/', word: 'Breath', correctAnswer: 'no' },
   { targetSound: '/n/', word: 'Mint', correctAnswer: 'yes' },
   { targetSound: '/n/', word: 'Bin', correctAnswer: 'yes' },
@@ -185,7 +193,7 @@ export const phonemePopLevel10Data = [
 ];
 
 
-export const phonemePopData: PhonemeLevel[] = [
+const rawSoundPopData: PhonemeLevel[] = [
   {
     level: 1,
     targetSound: '/b/',
@@ -246,7 +254,7 @@ export const phonemePopData: PhonemeLevel[] = [
     targetSound: 'varies',
     mechanic: 'multiple-choice',
     instruction: 'Select the picture with the /{sound}/ sound.',
-    questions: phonemePopLevel3Data as any[]
+    questions: soundPopLevel3Data as any[]
   },
   {
     level: 4,
@@ -442,41 +450,113 @@ export const phonemePopData: PhonemeLevel[] = [
     targetSound: 'varies',
     mechanic: 'multiple-choice',
     instruction: 'Select the word with the /{sound}/ sound.',
-    questions: phonemePopLevel5Data as any[]
+    questions: soundPopLevel5Data as any[]
   },
   {
     level: 6,
     targetSound: 'varies',
     mechanic: 'select-all',
     instruction: 'Select all the words that contain the target sound',
-    questions: phonemePopLevel6Data as any[]
+    questions: soundPopLevel6Data as any[]
   },
   {
     level: 7,
     targetSound: 'varies',
     mechanic: 'multiple-choice',
     instruction: 'Select the word that ends with the target sound',
-    questions: phonemePopLevel7Data as any[]
+    questions: soundPopLevel7Data as any[]
   },
   {
     level: 8,
     targetSound: '/a/',
     mechanic: 'binary-single',
     instruction: 'Read the word. Does it contain the short /a/ sound?',
-    questions: phonemePopLevel8Data as any[]
+    questions: soundPopLevel8Data as any[]
   },
   {
     level: 9,
     targetSound: '/sh/',
     mechanic: 'binary-single',
     instruction: 'Read the word. Does it contain the /sh/ sound?',
-    questions: phonemePopLevel9Data as any[]
+    questions: soundPopLevel9Data as any[]
   },
   {
     level: 10,
     targetSound: 'varies',
     mechanic: 'binary-single',
     instruction: 'Read the word. Does it contain the target sound?',
-    questions: phonemePopLevel10Data as any[]
+    questions: soundPopLevel10Data as any[]
   }
 ];
+
+function deriveExampleWords(q: PhonemeQuestion): string[] {
+  if (q.exampleWords && q.exampleWords.length > 0) return q.exampleWords;
+  if (q.correctAnswers && q.correctAnswers.length > 0) return q.correctAnswers;
+  if (q.options && q.options.length > 0) {
+    const correctFromOptions = q.options
+      .filter((opt): opt is PhonemeQuestionOption => typeof opt !== 'string' && opt.isCorrect)
+      .map((opt) => opt.label);
+    if (correctFromOptions.length > 0) return correctFromOptions;
+  }
+  if (q.correctAnswer && q.correctAnswer !== 'yes' && q.correctAnswer !== 'no' && q.correctAnswer !== 'YES' && q.correctAnswer !== 'NO') {
+    return [q.correctAnswer];
+  }
+  if (q.word) return [q.word];
+  const pair = [q.word1, q.word2].filter((w): w is string => Boolean(w));
+  return pair;
+}
+
+function deriveAnswerOptions(level: PhonemeLevel, q: PhonemeQuestion): string[] {
+  if (q.answerOptions && q.answerOptions.length > 0) return q.answerOptions;
+  if (q.options && q.options.length > 0) {
+    return q.options.map((opt) => (typeof opt === 'string' ? opt : opt.label));
+  }
+  if (level.mechanic === 'binary-single' || level.mechanic === 'binary-dual') {
+    return ['YES', 'NO'];
+  }
+  return [];
+}
+
+function normalizeTargetSound(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === 'short /ae/') return '/ae/';
+  if (trimmed === 'hard /g/') return '/g/';
+  return trimmed;
+}
+
+export const soundPopData: PhonemeLevel[] = rawSoundPopData.map((level) => {
+  const levelCue =
+    level.targetSound && level.targetSound !== 'varies'
+      ? getPronunciationCue(level.targetSound)
+      : undefined;
+
+  const instruction =
+    levelCue !== undefined
+      ? formatSoundPopQuestionText(level.level, { pronunciationCue: levelCue, targetSound: level.targetSound }, level.targetSound)
+      : level.instruction;
+
+  return {
+    ...level,
+    instruction,
+    questions: level.questions.map((q) => {
+      const resolvedTargetSound = normalizeTargetSound(q.targetSound || level.targetSound);
+      const pronunciationCue = q.pronunciationCue || getPronunciationCue(resolvedTargetSound);
+      const grapheme = q.grapheme || resolvedTargetSound.replace(/\//g, '');
+      const exampleWords = deriveExampleWords(q);
+      const answerOptions = deriveAnswerOptions(level, q);
+      const questionText = q.questionText || formatSoundPopQuestionText(level.level, { pronunciationCue, targetSound: resolvedTargetSound }, resolvedTargetSound);
+      const audioText = q.audioText || (level.mechanic === 'binary-single' ? (q.word || pronunciationCue) : pronunciationCue);
+
+      return {
+        ...q,
+        targetSound: resolvedTargetSound,
+        pronunciationCue,
+        grapheme,
+        exampleWords,
+        questionText,
+        answerOptions,
+        audioText,
+      };
+    }),
+  };
+});

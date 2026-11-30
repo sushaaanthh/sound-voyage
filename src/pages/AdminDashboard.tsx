@@ -223,7 +223,7 @@ interface PlatformSettingsData {
 }
 
 const GAME_CATALOG = [
-  { id: 'phoneme-pop', label: 'Phoneme Pop' },
+  { id: 'sound-pop', label: 'Sound Pop' },
   { id: 'position-pilot', label: 'Position Pilot' },
   { id: 'sound-trail', label: 'Sound Trail' },
   { id: 'sound-synk', label: 'Sound Synk' },

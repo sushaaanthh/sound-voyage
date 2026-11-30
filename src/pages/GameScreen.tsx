@@ -4,7 +4,7 @@ import { Home, Volume2, RotateCcw, Cat, Dog, Fish, Bird, CheckCircle, XCircle } 
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { PhonemeText } from '@/components/common/PhonemeText';
 import QuitGameModal from '@/components/ui/QuitGameModal';
-import PhonemePop from '@/components/features/games/PhonemePop';
+import SoundPop from '@/components/features/games/SoundPop';
 import PositionPilot from '@/components/features/games/PositionPilot';
 import SoundTrail from '@/components/features/games/SoundTrail';
 import SoundSync from '@/components/features/games/SoundSync';
@@ -43,6 +43,11 @@ export default function GameScreen() {
       return;
     }
 
+    if (gameId === 'phoneme-pop') {
+      navigate(`/game/sound-pop/${levelNum}`, { replace: true });
+      return;
+    }
+
     async function verifyLevelAccess() {
       try {
         const { data: { user } } = await supabase.auth.getUser();
@@ -69,6 +74,8 @@ export default function GameScreen() {
           const normalizedEnabled = platformConfig.enabled_games.map(String);
           const isGameEnabled =
             normalizedEnabled.includes(gameId!) ||
+            (gameId === 'sound-pop' && normalizedEnabled.includes('phoneme-pop')) ||
+            (gameId === 'phoneme-pop' && normalizedEnabled.includes('sound-pop')) ||
             (gameId === 'sound-sync' && normalizedEnabled.includes('sound-synk')) ||
             (gameId === 'sound-synk' && normalizedEnabled.includes('sound-sync'));
           if (!isGameEnabled) {
@@ -99,13 +106,13 @@ export default function GameScreen() {
     };
   }, [gameId, level, navigate]);
 
-  // Dynamic Routing & Load for Phoneme Pop clinical module
+  // Dynamic Routing & Load for Sound Pop clinical module
   const gameLevels = (gameData as any)[gameId || ''];
   const levelData = gameLevels ? gameLevels[level || ''] : null;
 
-  if (gameId === 'phoneme-pop') {
+  if (gameId === 'sound-pop' || gameId === 'phoneme-pop') {
     return (
-      <PhonemePop
+      <SoundPop
         levelData={levelData}
         onComplete={(finalScore, totalQ) => {
           navigate('/result', {
@@ -113,7 +120,7 @@ export default function GameScreen() {
               score: finalScore,
               total: totalQ,
               timeElapsed,
-              gameId,
+              gameId: 'sound-pop',
               level: Number(level),
             },
           });
@@ -300,8 +307,8 @@ export default function GameScreen() {
 
       {/* Game Content */}
       <div className="max-w-5xl mx-auto px-8 py-12">
-        {/* Phoneme Pop */}
-        {gameId === 'phoneme-pop' && (
+        {/* Sound Pop */}
+        {(gameId === 'sound-pop' || gameId === 'phoneme-pop') && (
           <div className="text-center">
             <button
               onClick={playSound}

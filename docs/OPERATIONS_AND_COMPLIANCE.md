@@ -48,13 +48,12 @@ This document defines production-readiness, backup/recovery, privacy governance,
 ## 2. Staging, Deployment & Monitoring (Phases 6 & 10)
 
 ### Environment Separation
-- **Staging (`staging` branch / Vercel Preview)**: Dedicated staging Supabase project (`STAGING_SUPABASE_URL`), staging `APP_ORIGIN`, test VAPID keys, and capped API keys.
+- **Staging (`staging` branch / Vercel Preview)**: Dedicated staging Supabase project, staging `APP_ORIGIN`, test VAPID keys, and capped API keys.
 - **Production (`main` branch / Vercel Production)**: Production Supabase project, production `APP_ORIGIN`, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT`, `GEMINI_API_KEY`, `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION`, `SUPABASE_SERVICE_ROLE_KEY` (server-only), and optional `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`.
 - **Legacy Client Keys to Remove**: Remove any legacy `VITE_GEMINI_API_KEY`, `VITE_AZURE_SPEECH_KEY`, `VITE_AZURE_SPEECH_REGION`, or `VITE_HF_API_KEY` entries from local `.env` and Vercel, and rotate exposed provider keys.
 
 ### Pre-Deploy Gates & Telemetry
 - CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs `pnpm install --frozen-lockfile`, `pnpm audit --audit-level=high`, secret pattern scanning, strict TypeScript checks, `pnpm run build`, and `pnpm test`.
-- `staging-integration` runs `pnpm run test:integration` ONLY on non-PR workflows in the protected `staging` GitHub Environment.
 - Health probe: point external uptime monitors at `GET /api/health` (`200` healthy, `503` degraded).
 - `api_telemetry_events`, `push_delivery_logs`, and `security_audit_logs` supply live 24h/7d Gemini/TTS call & error counts, rate-limit events, server 5xx errors, auth failures, and push delivery outcomes. External billing quotas (Google Cloud / Azure Billing) remain unavailable until an external billing/log-drain integration is connected.
 

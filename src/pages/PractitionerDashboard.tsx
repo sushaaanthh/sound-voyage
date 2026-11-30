@@ -45,7 +45,7 @@ interface Game {
 }
 
 const GAMES: Game[] = [
-  { id: 'phoneme-pop', name: 'Phoneme Pop', icon: Target },
+  { id: 'sound-pop', name: 'Sound Pop', icon: Target },
   { id: 'position-pilot', name: 'Position Pilot', icon: Map },
   { id: 'sound-trail', name: 'Sound Trail', icon: Route },
   { id: 'sound-synk', name: 'Sound Synk', icon: Shuffle },
@@ -170,7 +170,8 @@ export default function PractitionerDashboard() {
               const gameNameMap: Record<string, string> = {
                 'sound-sorter': 'Sound Sorter',
                 'position-pilot': 'Position Pilot',
-                'phoneme-pop': 'Phoneme Pop',
+                'sound-pop': 'Sound Pop',
+                'phoneme-pop': 'Sound Pop',
                 'sound-sync': 'Sound Sync',
                 'sound-trail': 'Sound Trail'
               };
@@ -1616,7 +1617,7 @@ export default function PractitionerDashboard() {
                           {sessions.map((session) => (
                             <tr key={session.id} className="hover:bg-secondary/30 transition-colors">
                               <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-foreground font-sans" style={{ fontFamily: "'Google Sans'" }}>
-                                {session.game_id === 'phoneme-pop' ? 'Phoneme Pop' :
+                                {(session.game_id === 'sound-pop' || session.game_id === 'phoneme-pop') ? 'Sound Pop' :
                                   session.game_id === 'position-pilot' ? 'Position Pilot' :
                                     session.game_id === 'sound-trail' ? 'Sound Trail' :
                                       session.game_id === 'sound-synk' ? 'Sound Synk' :

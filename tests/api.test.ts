@@ -121,7 +121,7 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
       {
         method: 'POST',
         headers: { origin: 'https://sound-voyage-app.vercel.app', 'content-type': 'application/json' },
-        body: { kind: 'runtime_error', source: 'GameScreen', name: 'TypeError', message: 'oops', route: '/game/phoneme-pop/1?code=123' },
+        body: { kind: 'runtime_error', source: 'GameScreen', name: 'TypeError', message: 'oops', route: '/game/sound-pop/1?code=123' },
       },
       resOk
     );

@@ -72,7 +72,7 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   const dbProgressor = {
     id: 'PRG-TEST01',
     auth_user_id: 'student-auth-1',
-    completed_levels: ['phoneme-pop-1'],
+    completed_levels: ['sound-pop-1'],
     assigned_levels: ['sound-synk-3'],
   };
 
@@ -119,7 +119,7 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   // 1. Demo mode skips DB writes
   const demoRes = await submitGameSession({
     progressorId: 'demo',
-    gameId: 'phoneme-pop',
+    gameId: 'sound-pop',
     level: 1,
     score: 8,
     totalQuestions: 10,
@@ -133,7 +133,7 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   currentUid = null;
   const unauthRes = await submitGameSession({
     progressorId: 'PRG-TEST01',
-    gameId: 'phoneme-pop',
+    gameId: 'sound-pop',
     level: 1,
     score: 8,
     totalQuestions: 10,
@@ -146,7 +146,7 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   currentUid = 'attacker-auth-999';
   const idorRes = await submitGameSession({
     progressorId: 'PRG-TEST01',
-    gameId: 'phoneme-pop',
+    gameId: 'sound-pop',
     level: 1,
     score: 8,
     totalQuestions: 10,
@@ -159,7 +159,7 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   currentUid = 'student-auth-1';
   const unassignedRes = await submitGameSession({
     progressorId: 'PRG-TEST01',
-    gameId: 'phoneme-pop',
+    gameId: 'sound-pop',
     level: 5,
     score: 10,
     totalQuestions: 10,

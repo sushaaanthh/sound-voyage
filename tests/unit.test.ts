@@ -9,10 +9,15 @@ import {
   generateSecureProgressorId,
   isSafeAvatarUrl,
 } from '@/lib/security';
-import { getSpokenPhonemeSSML, formatQuestionForTTS } from '@/utils/audioUtils';
+import {
+  getSpokenPhonemeSSML,
+  formatQuestionForTTS,
+  getPronunciationCue,
+  formatSoundPopQuestionText,
+} from '@/utils/audioUtils';
 import { getPhonemeAudioStr } from '@/data/phonemeAudioMap';
 import { scrubTelemetryText } from '@/lib/monitoring';
-import { phonemePopData } from '@/data/phonemePopData';
+import { soundPopData } from '@/data/soundPopData';
 import { positionPilotData } from '@/data/positionPilotData';
 import { soundTrailData } from '@/data/soundTrailData';
 import { soundSyncData } from '@/data/soundSyncData';
@@ -37,19 +42,21 @@ test('isValidEmail validates format and length bounds', () => {
 });
 
 test('isLevelUnlockedForProgressor enforces Level 1/2 progression and Level 3+ practitioner gate with aliases', () => {
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 1, [], []), true);
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 2, [], []), false);
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 2, ['phoneme-pop-1'], []), true);
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 3, ['phoneme-pop-1', 'phoneme-pop-2'], []), false);
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 3, [], ['phoneme-pop-3']), true);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 1, [], []), true);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 2, [], []), false);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 2, ['sound-pop-1'], []), true);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 2, ['phoneme-pop-1'], []), true);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 3, ['sound-pop-1', 'sound-pop-2'], []), false);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 3, [], ['sound-pop-3']), true);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 3, [], ['phoneme-pop-3']), true);
   assert.equal(isLevelUnlockedForProgressor('sound-sync', 3, [], ['sound-synk-3']), true);
   assert.equal(isLevelUnlockedForProgressor('sound-synk', 2, ['sound-sync-1'], []), true);
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 0, [], []), false);
-  assert.equal(isLevelUnlockedForProgressor('phoneme-pop', 21, [], ['phoneme-pop-21']), false);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 0, [], []), false);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 21, [], ['sound-pop-21']), false);
 });
 
 test('isValidGameId accepts known games and rejects unknown IDs', () => {
-  for (const id of ['phoneme-pop', 'position-pilot', 'sound-trail', 'sound-synk', 'sound-sync', 'sound-sorter']) {
+  for (const id of ['sound-pop', 'phoneme-pop', 'position-pilot', 'sound-trail', 'sound-synk', 'sound-sync', 'sound-sorter']) {
     assert.equal(isValidGameId(id), true);
   }
   assert.equal(isValidGameId('unknown-game'), false);
@@ -76,19 +83,85 @@ test('isSafeAvatarUrl blocks XSS and insecure schemes while allowing HTTPS and l
   assert.equal(isSafeAvatarUrl('/sv_vector.png'), true);
 });
 
-test('audioUtils preserves phoneme SSML pronunciation formatting', () => {
-  assert.equal(getSpokenPhonemeSSML('/b/'), 'b');
+test('audioUtils maps Sound Pop phonemes to spoken SSML cues without letter names', () => {
+  assert.equal(getSpokenPhonemeSSML('/b/'), '<sub alias="buh">b</sub>');
+  assert.equal(getSpokenPhonemeSSML('/k/'), '<sub alias="kuh">k</sub>');
+  assert.equal(getSpokenPhonemeSSML('/m/'), '<sub alias="mmm">m</sub>');
+  assert.equal(getSpokenPhonemeSSML('/s/'), '<sub alias="sss">s</sub>');
+  assert.equal(getSpokenPhonemeSSML('/f/'), '<sub alias="fff">f</sub>');
   assert.equal(getSpokenPhonemeSSML('/sh/'), '<sub alias="shh">sh</sub>');
-  assert.equal(getSpokenPhonemeSSML('/a/'), '<sub alias="aa">a</sub>');
+  assert.equal(getSpokenPhonemeSSML('/a/'), '<sub alias="aah">a</sub>');
   assert.equal(
     formatQuestionForTTS(1, { targetSound: '/sh/' }, '/sh/'),
-    'Does the word have the <break time="200ms"/><sub alias="shh">sh</sub><break time="200ms"/> sound?'
+    'Does the word contain the <break time="200ms"/><sub alias="shh">sh</sub><break time="200ms"/> sound?'
   );
   assert.equal(
     formatQuestionForTTS(3, { targetSound: '/k/' }, '/k/'),
-    'Select the picture with the <break time="200ms"/>k<break time="200ms"/> sound.'
+    'Select the picture with the <break time="200ms"/><sub alias="kuh">k</sub><break time="200ms"/> sound.'
+  );
+  assert.equal(getPronunciationCue('/b/'), 'Buh');
+  assert.equal(getPronunciationCue('/c/'), 'Kuh');
+  assert.equal(getPronunciationCue('hard /g/'), 'Guh');
+  assert.equal(getPronunciationCue('short /ae/'), 'Aah');
+  assert.equal(
+    formatSoundPopQuestionText(1, { pronunciationCue: 'Buh' }, '/b/'),
+    "Does the word contain the 'buh' sound?"
+  );
+  assert.equal(
+    formatSoundPopQuestionText(7, { pronunciationCue: 'Kuh' }, '/k/'),
+    "Select the picture that ends with the 'kuh' sound."
   );
   assert.ok(getPhonemeAudioStr('/o/', 'dog'));
+});
+
+test('Sound Pop dataset preserves all 197 questions and enriches pronunciation metadata', () => {
+  assert.equal(soundPopData.length, 10);
+  const counts = soundPopData.map((lvl) => lvl.questions.length);
+  assert.deepEqual(counts, [19, 20, 20, 20, 20, 13, 20, 20, 30, 15]);
+  assert.equal(
+    counts.reduce((sum, n) => sum + n, 0),
+    197
+  );
+
+  for (const lvl of soundPopData) {
+    for (const q of lvl.questions) {
+      assert.ok(q.pronunciationCue && q.pronunciationCue.length > 0);
+      assert.ok(q.grapheme && q.grapheme.length > 0);
+      assert.ok(Array.isArray(q.exampleWords) && q.exampleWords.length > 0);
+      assert.ok(q.questionText && !q.questionText.includes('/'));
+      assert.ok(Array.isArray(q.answerOptions) && q.answerOptions.length >= 2);
+      assert.ok(q.audioText && q.audioText.length > 0);
+    }
+  }
+
+  // Grapheme-vs-sound distinctions preserved with original answer keys
+  const level3 = soundPopData[2];
+  assert.equal(level3.questions[0].targetSound, '/k/');
+  assert.equal(level3.questions[0].pronunciationCue, 'Kuh');
+  assert.equal(level3.questions[0].grapheme, 'c');
+  assert.equal(level3.questions[0].correctAnswer, 'cat');
+
+  const level5 = soundPopData[4];
+  assert.equal(level5.questions[9].targetSound, '/k/');
+  assert.equal(level5.questions[9].pronunciationCue, 'Kuh');
+  assert.equal(level5.questions[9].grapheme, 'k');
+  assert.equal(level5.questions[9].correctAnswer, 'ask');
+
+  const level6 = soundPopData[5];
+  assert.equal(level6.questions[0].targetSound, '/k/');
+  assert.equal(level6.questions[0].grapheme, 'c / k / ck');
+  assert.deepEqual(level6.questions[0].correctAnswers, ['brick', 'back', 'cake']);
+
+  const level7 = soundPopData[6];
+  assert.equal(level7.questions[11].targetSound, '/g/');
+  assert.equal(level7.questions[11].pronunciationCue, 'Guh');
+  assert.equal(level7.questions[11].correctAnswer, 'fig');
+
+  const level8 = soundPopData[7];
+  assert.equal(level8.questions[0].targetSound, '/ae/');
+  assert.equal(level8.questions[0].pronunciationCue, 'Aah');
+  assert.equal(level8.questions[0].word, 'Cap');
+  assert.equal(level8.questions[0].correctAnswer, 'YES');
 });
 
 test('scrubTelemetryText redacts credentials, tokens, and emails', () => {
@@ -102,12 +175,12 @@ test('scrubTelemetryText redacts credentials, tokens, and emails', () => {
 });
 
 test('game datasets maintain valid non-empty level configurations', () => {
-  assert.ok(phonemePopData.length >= 5);
+  assert.ok(soundPopData.length >= 5);
   assert.ok(positionPilotData.length >= 5);
   assert.ok(soundTrailData.length >= 5);
   assert.ok(soundSyncData.length >= 5);
   assert.ok(gameData && typeof gameData === 'object');
-  for (const lvl of phonemePopData) {
+  for (const lvl of soundPopData) {
     assert.ok(Array.isArray(lvl.questions) && lvl.questions.length > 0);
   }
   for (const lvl of soundTrailData) {

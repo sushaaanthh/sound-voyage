@@ -9,13 +9,13 @@ import { AudioWaveMask } from '@/components/features/AudioWaveMask';
 import QuitGameModal from '@/components/ui/QuitGameModal';
 import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
-import { phonemePopData, PhonemeQuestion } from '@/data/phonemePopData';
+import { soundPopData, PhonemeQuestion } from '@/data/soundPopData';
 import { getOptionIcon, getOptionIconComponent } from '@/components/features/OptionIconMapper';
-import { playAzureAudio, formatQuestionForTTS, type AudioContentType } from '@/utils/audioUtils';
+import { playAzureAudio, formatQuestionForTTS, formatSoundPopQuestionText, getPronunciationCue, type AudioContentType } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { useAudioCache } from '@/hooks/useAudioCache';
 
-interface PhonemePopProps {
+interface SoundPopProps {
   levelData?: any; // kept for compatibility if needed, but we pull dynamically
   onComplete?: (score: number, total: number) => void;
 }
@@ -30,7 +30,7 @@ function shuffleQuestions<T>(array: T[]): T[] {
   return arr;
 }
 
-export default function PhonemePop({}: PhonemePopProps) {
+export default function SoundPop({}: SoundPopProps) {
   const navigate = useNavigate();
   const { level } = useParams();
   const location = useLocation();
@@ -39,7 +39,7 @@ export default function PhonemePop({}: PhonemePopProps) {
   const levelStr = level || '1';
   const levelNum = Number(levelStr);
 
-  const activeLevelConfig = phonemePopData.find(l => l.level === levelNum) || phonemePopData[0];
+  const activeLevelConfig = soundPopData.find(l => l.level === levelNum) || soundPopData[0];
   const mechanic = activeLevelConfig.mechanic;
 
   const [currentQuestions, setCurrentQuestions] = useState<PhonemeQuestion[]>([]);
@@ -52,7 +52,7 @@ export default function PhonemePop({}: PhonemePopProps) {
     currentQuestion?.word,
     currentQuestion?.word1,
     currentQuestion?.word2,
-    currentQuestion?.targetSound || activeLevelConfig.targetSound,
+    currentQuestion?.pronunciationCue || getPronunciationCue(currentQuestion?.targetSound || activeLevelConfig.targetSound),
     ...(currentQuestion?.options ? currentQuestion.options.map(o => typeof o === 'string' ? o : o.label) : [])
   ].filter((s): s is string => Boolean(s));
 
@@ -214,7 +214,7 @@ export default function PhonemePop({}: PhonemePopProps) {
       // 1. Submit telemetry to database FIRST using locally calculated variables
       await submitGameSession({
         progressorId: activeId,
-        gameId: 'phoneme-pop',
+        gameId: 'sound-pop',
         level: levelNum,
         score: nextScore,
         totalQuestions,
@@ -228,7 +228,7 @@ export default function PhonemePop({}: PhonemePopProps) {
           score: nextScore,
           totalQuestions,
           timeTaken: formattedTime,
-          gameId: 'phoneme-pop',
+          gameId: 'sound-pop',
           level: levelNum,
           progressorId: activeId,
           missedWords
@@ -398,47 +398,10 @@ export default function PhonemePop({}: PhonemePopProps) {
 
   // Determine instruction title dynamically based on level config
   const getInstructionTitle = () => {
-    const rawSound = currentQuestion.targetSound || activeLevelConfig.targetSound;
-    const cleanSound = rawSound ? rawSound.replace(/^\/+|\/+$/g, '') : '';
-    const soundDisplay = cleanSound ? `/${cleanSound}/` : '';
-
-    if (levelNum === 1) {
-      return `Does the word have the ${soundDisplay} sound?`;
-    }
-    if (levelNum === 2) {
-      return `Do both words have the ${soundDisplay} sound?`;
-    }
-    if (levelNum === 3) {
-      return `Select the picture with the ${soundDisplay} sound.`;
-    }
-    if (levelNum === 4) {
-      return `Select all the pictures that have the ${soundDisplay} sound.`;
-    }
-    if (levelNum === 5) {
-      return `Select the word with the ${soundDisplay} sound.`;
-    }
-
-    // Fallback for higher levels (6-10)
-    let base = activeLevelConfig.instruction;
-    if (rawSound !== 'varies' && rawSound) {
-      if (mechanic === 'binary-dual') {
-        const w1 = currentQuestion.word1?.toUpperCase() || '';
-        const w2 = currentQuestion.word2?.toUpperCase() || '';
-        base = `Do the words '${w1}' and '${w2}' both contain the ${rawSound} sound?`;
-      } else if (mechanic === 'binary-single') {
-        const w = currentQuestion.word?.toUpperCase() || '';
-        base = `Does the word '${w}' contain the ${rawSound} sound?`;
-      } else if (mechanic === 'multiple-choice') {
-        if (levelNum === 7) {
-          base = `Select the word that ends with the ${rawSound} sound`;
-        } else {
-          base = `Select the word that contains the ${rawSound} sound`;
-        }
-      } else if (mechanic === 'select-all') {
-        base = `Select all the words that contain the ${rawSound} sound`;
-      }
-    }
-    return base;
+    return (
+      currentQuestion.questionText ||
+      formatSoundPopQuestionText(levelNum, currentQuestion, activeLevelConfig.targetSound)
+    );
   };
 
   return (
@@ -454,7 +417,7 @@ export default function PhonemePop({}: PhonemePopProps) {
               <Home className="w-5 h-5" />
             </button>
             <div>
-              <h3>Phoneme Pop</h3>
+              <h3>Sound Pop</h3>
               <p className="text-sm text-muted-foreground">Level {levelStr}</p>
             </div>
           </div>

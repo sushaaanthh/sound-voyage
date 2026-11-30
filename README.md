@@ -32,7 +32,7 @@ Sound Voyage is a web-based cognitive assessment tool built for Samvidh Psych Se
 
 | Game | Description |
 |---|---|
-| **Phoneme Pop** | Identify whether a word contains the target sound. Covers binary, multiple-choice, select-all, and position mechanics across levels. |
+| **Sound Pop** | Identify whether a word contains the target sound. Covers binary, multiple-choice, select-all, and position mechanics across levels. |
 | **Position Pilot** | Determine whether the target sound appears at the start, middle, or end of a spoken word. |
 | **Sound Trail** | Navigate a word-graph by identifying phoneme transitions between words. Levels 6+ activate Working Memory Mode. |
 | **Sound Synk** | Memory-match card game pairing words that share phonological properties. |

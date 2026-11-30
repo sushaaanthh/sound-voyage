@@ -237,7 +237,7 @@ test('Admin API handles overview, users, announcements (with 410 pruning), healt
         maintenance_mode: false,
         maintenance_message: 'Scheduled maintenance',
         push_notifications_enabled: true,
-        enabled_games: ['phoneme-pop', 'position-pilot', 'sound-trail', 'sound-synk', 'sound-sorter'],
+        enabled_games: ['sound-pop', 'position-pilot', 'sound-trail', 'sound-synk', 'sound-sorter'],
       });
     }
     if (url.includes('/rpc/admin_set_account_status')) {
@@ -367,7 +367,7 @@ test('Admin API handles overview, users, announcements (with 410 pruning), healt
           maintenanceMode: true,
           maintenanceMessage: 'Upgrading backend.',
           pushNotificationsEnabled: false,
-          enabledGames: ['phoneme-pop'],
+          enabledGames: ['sound-pop'],
         },
       },
       settingsRes

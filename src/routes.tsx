@@ -43,6 +43,10 @@ export const router = createBrowserRouter([
     element: <LazyRoute component={ProgressorDashboard} />,
   },
   {
+    path: "/:gameId/levels",
+    element: <LazyRoute component={ProgressorDashboard} />,
+  },
+  {
     path: "/parent",
     element: <LazyRoute component={ParentDashboard} />,
   },

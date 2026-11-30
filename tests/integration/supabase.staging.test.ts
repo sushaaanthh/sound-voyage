@@ -191,7 +191,7 @@ test('Staging Supabase integration: RLS, atomic claims, deactivation, MFA, push 
   // Progressor cannot self-assign Level >= 3 via column protection trigger
   const { error: escalateErr } = await stuPrimary.client
     .from('progressors')
-    .update({ assigned_levels: ['phoneme-pop-5'] })
+    .update({ assigned_levels: ['sound-pop-5'] })
     .eq('id', progId);
   assert.ok(escalateErr, 'Progressor self-escalation of assigned_levels is rejected');
 
