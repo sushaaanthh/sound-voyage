@@ -189,3 +189,100 @@ export async function playAzureAudio(text: string, isPhoneme: boolean = false, c
 
   await playTTSAudio(resolvedText, isPhoneme, contentType);
 }
+
+/**
+ * Position Pilot pronunciation-cue mappings for target phonetic sounds.
+ * Maps visible notation keys to readable, child-friendly Azure TTS cues
+ * (never alphabet letter names, no extra vowels on continuous consonants).
+ */
+export const POSITION_PILOT_CUE_MAP: Record<string, string> = {
+  b: 'Buh',
+  d: 'Duh',
+  f: 'Fff',
+  l: 'Lll',
+  m: 'Mmm',
+  n: 'Nnn',
+  p: 'Puh',
+  r: 'Ruh',
+  s: 'Sss',
+  sh: 'Shh',
+  th: 'Thh',
+  ch: 'Chuh',
+  a: 'Aah',
+  ae: 'Ay',
+  ai: 'Ay',
+  'aɪ': 'Eye',
+  e: 'Eh',
+  ee: 'Eee',
+  'iː': 'Eee',
+  i: 'Ih',
+  'ɪ': 'Ih',
+  o: 'Aww',
+  'oʊ': 'Oh',
+  'eɪ': 'Ay',
+  u: 'Uhh',
+  ue: 'Oo',
+};
+
+/**
+ * Word-specific pronunciation cue overrides for Position Pilot where a single
+ * visible notation (e.g. /o/, /u/, /e/) corresponds to a distinct vowel sound in that word.
+ */
+export const POSITION_PILOT_WORD_CUE_OVERRIDES: Record<string, Record<string, string>> = {
+  // /o/ long-o (/oʊ/) words -> "Oh" (while short-o words remain "Aww")
+  over: { o: 'Oh' },
+  open: { o: 'Oh' },
+  cold: { o: 'Oh' },
+  boat: { o: 'Oh' },
+  soap: { o: 'Oh' },
+  go: { o: 'Oh' },
+  no: { o: 'Oh' },
+  potato: { o: 'Oh' },
+  hippo: { o: 'Oh' },
+  hero: { o: 'Oh' },
+  // /u/ long-oo (/uː/) words -> "Oo" (while short-u words remain "Uhh")
+  tofu: { u: 'Oo' },
+  kungfu: { u: 'Oo' },
+  flu: { u: 'Oo' },
+  crew: { u: 'Oo' },
+  // /e/ words with final accented /eɪ/ -> "Ay" (while short-e words remain "Eh")
+  cafe: { e: 'Ay' },
+  resume: { e: 'Ay' },
+  cliche: { e: 'Ay' },
+};
+
+/**
+ * Resolves the child-friendly spoken pronunciation cue for a Position Pilot target sound and word.
+ */
+export function getPositionPilotPronunciationCue(targetSound: string, word?: string): string {
+  const key = normalizeSoundKey(targetSound);
+  if (word) {
+    const wordKey = word.trim().toLowerCase();
+    const override = POSITION_PILOT_WORD_CUE_OVERRIDES[wordKey]?.[key];
+    if (override) {
+      return override;
+    }
+  }
+  if (POSITION_PILOT_CUE_MAP[key]) {
+    return POSITION_PILOT_CUE_MAP[key];
+  }
+  return getPronunciationCue(targetSound);
+}
+
+/**
+ * Formats the visible Position Pilot question text using phonetic notation.
+ */
+export function formatPositionPilotVisibleQuestion(visiblePhoneticNotation: string, _word?: string): string {
+  const trimmed = visiblePhoneticNotation.trim();
+  const notation = trimmed.startsWith('/') && trimmed.endsWith('/') ? trimmed : `/${trimmed}/`;
+  return `Where do you hear the ${notation} sound?`;
+}
+
+/**
+ * Formats the spoken Azure TTS text for Position Pilot using the readable pronunciation cue
+ * so Azure speaks naturally without IPA symbols, letter names, or redundant word repetition.
+ */
+export function formatPositionPilotSpokenQuestion(spokenPronunciationCue: string, _word?: string): string {
+  const cue = spokenPronunciationCue.trim().toLowerCase();
+  return `Where do you hear the ${cue} sound?`;
+}

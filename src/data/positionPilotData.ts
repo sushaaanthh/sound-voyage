@@ -1,8 +1,28 @@
-export interface PositionPilotQuestion {
+import {
+  formatPositionPilotSpokenQuestion,
+  formatPositionPilotVisibleQuestion,
+  getPositionPilotPronunciationCue,
+} from '@/utils/audioUtils';
+
+export interface PositionPilotRawQuestion {
   targetSound: string;
   word: string;
   position: 'START' | 'MIDDLE' | 'END' | string | string[];
   correctPosition?: 'START' | 'MIDDLE' | 'END' | string | string[];
+}
+
+export interface PositionPilotQuestion extends PositionPilotRawQuestion {
+  visiblePhoneticNotation: string;
+  spokenPronunciationCue: string;
+  exampleWord: string;
+  correctPosition: 'START' | 'MIDDLE' | 'END' | string | string[];
+  visibleQuestionText: string;
+  spokenQuestionText: string;
+}
+
+export interface PositionPilotRawLevel {
+  level: number;
+  questions: PositionPilotRawQuestion[];
 }
 
 export interface PositionPilotLevel {
@@ -10,7 +30,7 @@ export interface PositionPilotLevel {
   questions: PositionPilotQuestion[];
 }
 
-export const positionPilotData: PositionPilotLevel[] = [
+const rawPositionPilotData: PositionPilotRawLevel[] = [
   {
     level: 1,
     questions: [
@@ -357,3 +377,37 @@ export const positionPilotData: PositionPilotLevel[] = [
     ]
   }
 ];
+
+function toVisiblePhoneticNotation(targetSound: string): string {
+  const trimmed = targetSound.trim();
+  return trimmed.startsWith('/') && trimmed.endsWith('/') ? trimmed : `/${trimmed}/`;
+}
+
+function toCorrectPosition(position: string | string[]): string | string[] {
+  if (Array.isArray(position)) {
+    return position.map((p) => (p.toUpperCase() === 'START' ? 'BEGINNING' : p));
+  }
+  return position.toUpperCase() === 'START' ? 'BEGINNING' : position;
+}
+
+export const positionPilotData: PositionPilotLevel[] = rawPositionPilotData.map((level) => ({
+  level: level.level,
+  questions: level.questions.map((q) => {
+    const visiblePhoneticNotation = toVisiblePhoneticNotation(q.targetSound);
+    const spokenPronunciationCue = getPositionPilotPronunciationCue(q.targetSound, q.word);
+    const exampleWord = q.word;
+    const correctPosition = q.correctPosition ?? toCorrectPosition(q.position);
+    const visibleQuestionText = formatPositionPilotVisibleQuestion(visiblePhoneticNotation, q.word);
+    const spokenQuestionText = formatPositionPilotSpokenQuestion(spokenPronunciationCue, q.word);
+
+    return {
+      ...q,
+      visiblePhoneticNotation,
+      spokenPronunciationCue,
+      exampleWord,
+      correctPosition,
+      visibleQuestionText,
+      spokenQuestionText,
+    };
+  }),
+}));

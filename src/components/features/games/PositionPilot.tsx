@@ -10,9 +10,8 @@ import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
 import { positionPilotData, PositionPilotQuestion } from '@/data/positionPilotData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
-import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
+import { playAzureAudio, formatPositionPilotSpokenQuestion, type AudioContentType } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
-import { getPhonemeAudioStr } from '@/data/phonemeAudioMap';
 
 const CHOICES = [
   { label: 'First Sound', value: 'START' },
@@ -139,13 +138,15 @@ export default function PositionPilot() {
 
   const getQuestionAudioText = () => {
     if (!currentQuestion) return '';
-    const phonemeAudio = getPhonemeAudioStr(`/${currentQuestion.targetSound}/`, currentQuestion.word) || currentQuestion.targetSound;
-    return `Where do you hear the ${phonemeAudio} sound, in the word '${currentQuestion.word.toUpperCase()}'?`;
+    return (
+      currentQuestion.spokenQuestionText ||
+      formatPositionPilotSpokenQuestion(currentQuestion.spokenPronunciationCue, currentQuestion.word)
+    );
   };
 
   const playSound = () => {
     if (!currentQuestion || isTransitioning) return;
-    playIndianAudio(currentQuestion.word, 'word');
+    playIndianAudio(currentQuestion.word.toLowerCase(), 'word');
   };
 
   const formatTime = (seconds: number) => {
@@ -293,7 +294,7 @@ export default function PositionPilot() {
                 }`}
               >
                 <h2 className="text-2xl md:text-3xl font-bold text-center font-google-sans text-foreground leading-relaxed px-12">
-                  Where do you hear the <PhonemeText phoneme={`/${currentQuestion.targetSound}/`} word={currentQuestion.word} /> sound, in the word <span className="text-primary font-extrabold ml-1">'{currentQuestion.word.toUpperCase()}'</span>?
+                  Where do you hear the <PhonemeText phoneme={currentQuestion.visiblePhoneticNotation} word={currentQuestion.word} spokenCue={currentQuestion.spokenPronunciationCue} /> sound?
                 </h2>
               </div>
 

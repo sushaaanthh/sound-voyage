@@ -14,6 +14,9 @@ import {
   formatQuestionForTTS,
   getPronunciationCue,
   formatSoundPopQuestionText,
+  getPositionPilotPronunciationCue,
+  formatPositionPilotVisibleQuestion,
+  formatPositionPilotSpokenQuestion,
 } from '@/utils/audioUtils';
 import { getPhonemeAudioStr } from '@/data/phonemeAudioMap';
 import { scrubTelemetryText } from '@/lib/monitoring';
@@ -186,4 +189,91 @@ test('game datasets maintain valid non-empty level configurations', () => {
   for (const lvl of soundTrailData) {
     assert.ok(Array.isArray(lvl.chains) && lvl.chains.length > 0);
   }
+});
+
+test('Position Pilot maps target sounds to readable pronunciation cues without letter names', () => {
+  assert.equal(getPositionPilotPronunciationCue('d', 'DOLL'), 'Duh');
+  assert.equal(getPositionPilotPronunciationCue('p', 'PINE'), 'Puh');
+  assert.equal(getPositionPilotPronunciationCue('m', 'MASK'), 'Mmm');
+  assert.equal(getPositionPilotPronunciationCue('s', 'SNAKE'), 'Sss');
+  assert.equal(getPositionPilotPronunciationCue('f', 'FAST'), 'Fff');
+  assert.equal(getPositionPilotPronunciationCue('l', 'FILL'), 'Lll');
+  assert.equal(getPositionPilotPronunciationCue('n', 'NET'), 'Nnn');
+  assert.equal(getPositionPilotPronunciationCue('sh', 'SHY'), 'Shh');
+  assert.equal(getPositionPilotPronunciationCue('ch', 'CHIME'), 'Chuh');
+  assert.equal(getPositionPilotPronunciationCue('r', 'RED'), 'Ruh');
+  assert.equal(getPositionPilotPronunciationCue('ai', 'AIM'), 'Ay');
+  assert.equal(getPositionPilotPronunciationCue('/aɪ/', 'TIME'), 'Eye');
+  assert.equal(getPositionPilotPronunciationCue('i', 'SPINS'), 'Ih');
+  assert.equal(getPositionPilotPronunciationCue('ee', 'DEEP'), 'Eee');
+  assert.equal(getPositionPilotPronunciationCue('ae', 'PLANE'), 'Ay');
+  assert.equal(getPositionPilotPronunciationCue('ue', 'CRUDE'), 'Oo');
+  assert.equal(getPositionPilotPronunciationCue('o', 'SHOP'), 'Aww');
+  assert.equal(getPositionPilotPronunciationCue('o', 'OPEN'), 'Oh');
+  assert.equal(getPositionPilotPronunciationCue('u', 'SUN'), 'Uhh');
+  assert.equal(getPositionPilotPronunciationCue('u', 'TOFU'), 'Oo');
+  assert.equal(getPositionPilotPronunciationCue('e', 'EGG'), 'Eh');
+  assert.equal(getPositionPilotPronunciationCue('e', 'CAFE'), 'Ay');
+
+  assert.equal(
+    formatPositionPilotVisibleQuestion('/d/', 'DOLL'),
+    'Where do you hear the /d/ sound?'
+  );
+  assert.equal(
+    formatPositionPilotSpokenQuestion('Duh', 'DOLL'),
+    'Where do you hear the duh sound?'
+  );
+  assert.equal(
+    formatPositionPilotSpokenQuestion('Eye', 'AIM'),
+    'Where do you hear the eye sound?'
+  );
+});
+
+test('Position Pilot dataset preserves all 10 levels, 266 questions, word lists, and answer keys', () => {
+  assert.equal(positionPilotData.length, 10);
+  assert.deepEqual(
+    positionPilotData.map((l) => l.level),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  );
+
+  const counts = positionPilotData.map((l) => l.questions.length);
+  assert.deepEqual(counts, [9, 10, 20, 40, 40, 40, 36, 25, 23, 23]);
+  assert.equal(counts.reduce((sum, n) => sum + n, 0), 266);
+
+  for (const lvl of positionPilotData) {
+    for (const q of lvl.questions) {
+      assert.ok(q.targetSound.length > 0);
+      assert.match(q.visiblePhoneticNotation, /^\/.+\/$/);
+      assert.ok(q.spokenPronunciationCue.length >= 2);
+      assert.equal(q.exampleWord, q.word);
+      assert.ok(['START', 'MIDDLE', 'END'].includes(String(q.position)));
+      assert.ok(['BEGINNING', 'MIDDLE', 'END'].includes(String(q.correctPosition)));
+      assert.equal(q.visibleQuestionText, `Where do you hear the ${q.visiblePhoneticNotation} sound?`);
+      assert.equal(q.spokenQuestionText.includes('/'), false);
+      assert.equal(q.spokenQuestionText, `Where do you hear the ${q.spokenPronunciationCue.toLowerCase()} sound?`);
+      // Cache compatibility: ensure new spoken text differs from legacy raw-phoneme prompt
+      assert.notEqual(
+        q.spokenQuestionText,
+        `Where do you hear the ${q.targetSound} sound, in the word '${q.word.toUpperCase()}'?`
+      );
+    }
+  }
+
+  // Spot-check representative questions across levels
+  assert.equal(positionPilotData[0].questions[0].word, 'DOLL');
+  assert.equal(positionPilotData[0].questions[0].correctPosition, 'BEGINNING');
+  assert.equal(positionPilotData[0].questions[0].visibleQuestionText, 'Where do you hear the /d/ sound?');
+  assert.equal(positionPilotData[0].questions[0].spokenQuestionText, 'Where do you hear the duh sound?');
+
+  assert.equal(positionPilotData[1].questions[0].word, 'RIDDLE');
+  assert.equal(positionPilotData[1].questions[0].correctPosition, 'MIDDLE');
+  assert.equal(positionPilotData[1].questions[3].word, 'PLANE');
+  assert.equal(positionPilotData[1].questions[3].spokenPronunciationCue, 'Ay');
+
+  assert.equal(positionPilotData[2].questions.every((q) => q.targetSound === 'sh' && q.spokenPronunciationCue === 'Shh'), true);
+
+  assert.equal(positionPilotData[7].questions[0].word, 'AIM');
+  assert.equal(positionPilotData[7].questions[0].visiblePhoneticNotation, '/ai/');
+  assert.equal(positionPilotData[7].questions[0].spokenPronunciationCue, 'Ay');
+  assert.equal(positionPilotData[7].questions[0].correctPosition, 'BEGINNING');
 });
