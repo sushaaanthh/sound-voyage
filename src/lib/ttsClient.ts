@@ -242,11 +242,23 @@ async function speakWithBrowserFallback(text: string): Promise<boolean> {
   });
 }
 
-export async function playTTSAudio(text: string, isPhoneme: boolean = false, contentType?: string): Promise<void> {
+export interface PlayTTSOptions {
+  disableBrowserFallback?: boolean;
+}
+
+export async function playTTSAudio(
+  text: string,
+  isPhoneme: boolean = false,
+  contentType?: string,
+  options?: PlayTTSOptions
+): Promise<void> {
   if (typeof window === 'undefined' || !text) return;
 
   const url = await fetchTTSAudio(text, isPhoneme, contentType);
   if (!url) {
+    if (options?.disableBrowserFallback) {
+      throw new Error('Azure TTS audio generation failed');
+    }
     console.warn('[TTS] Falling back to browser speech synthesis after TTS fetch failure');
     await speakWithBrowserFallback(text);
     return;
@@ -259,26 +271,39 @@ export async function playTTSAudio(text: string, isPhoneme: boolean = false, con
   const instanceId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   retainAudioInstance(instanceId, audio, url);
 
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     let settled = false;
     const cleanup = () => {
-      if (settled) return;
+      if (settled) return false;
       settled = true;
       URL.revokeObjectURL(url);
       activeAudioInstances.delete(instanceId);
-      resolve();
+      return true;
     };
 
-    audio.onended = cleanup;
+    audio.onended = () => {
+      if (cleanup()) resolve();
+    };
     audio.onerror = () => {
       console.error('[TTS] Audio element failed to decode or play');
-      cleanup();
+      if (cleanup()) {
+        if (options?.disableBrowserFallback) {
+          reject(new Error('Azure audio playback failed'));
+        } else {
+          resolve();
+        }
+      }
     };
 
     Promise.resolve(audio.play()).catch(async (err) => {
       console.error('[TTS] Audio playback rejected:', err);
-      cleanup();
+      if (!cleanup()) return;
+      if (options?.disableBrowserFallback) {
+        reject(err instanceof Error ? err : new Error('Azure audio playback rejected'));
+        return;
+      }
       await speakWithBrowserFallback(text);
+      resolve();
     });
   });
 }

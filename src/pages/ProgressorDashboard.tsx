@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
-import { LogOut, Lock, Target, Map as MapIcon, Route, Shuffle, PackageSearch, LucideIcon, Bell, User, Award } from 'lucide-react';
+import { LogOut, Lock, Target, Map as MapIcon, Route, Shuffle, PackageSearch, LucideIcon, Bell, User, Award, X } from 'lucide-react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { isLevelUnlockedForProgressor } from '@/lib/security';
 import { useGameSession } from '@/context/GameSessionContext';
@@ -195,8 +195,18 @@ export default function ProgressorDashboard() {
         setShowBadges(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setShowNotifications(false);
+        setShowBadges(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   // Set the active progressor in context and fetch/subscribe to the DB only after ownership verification
@@ -432,32 +442,53 @@ export default function ProgressorDashboard() {
               </button>
 
               {showBadges && (
-                <div className="absolute right-0 mt-3 w-64 md:w-80 bg-card border border-border rounded-[1.5rem] md:rounded-[2rem] shadow-2xl p-4 md:p-6 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                  <div className="flex items-center justify-between mb-4 border-b border-border pb-2">
-                    <h3 className="text-foreground font-bold text-sm md:text-base">Master Badges</h3>
+                <>
+                  <div
+                    className="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-40 md:hidden"
+                    onClick={() => setShowBadges(false)}
+                    aria-hidden="true"
+                  />
+                  <div
+                    role="dialog"
+                    aria-label="Master Badges"
+                    className="fixed inset-x-3 bottom-3 max-h-[75dvh] flex flex-col overflow-hidden bg-card border border-border rounded-[1.5rem] shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] z-50 animate-in fade-in slide-in-from-bottom-4 duration-200 md:animate-in md:fade-in md:slide-in-from-top-2 md:absolute md:inset-auto md:right-0 md:bottom-auto md:mt-3 md:w-80 md:max-h-none md:rounded-[2rem] md:p-6 md:block"
+                  >
+                    <div className="flex items-center justify-between mb-3 md:mb-4 border-b border-border pb-2 flex-shrink-0">
+                      <h3 className="text-foreground font-bold text-sm md:text-base">Master Badges</h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowBadges(false)}
+                        className="p-1.5 rounded-full hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors md:hidden cursor-pointer"
+                        aria-label="Close Master Badges"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="overflow-y-auto overflow-x-hidden flex-1 min-h-0 pr-1 md:max-h-60">
+                      {!earnedBadges || earnedBadges.length === 0 ? (
+                        <div className="text-center py-6 text-xs sm:text-sm text-muted-foreground break-words">
+                          Complete all the levels of a game to earn its Mastery Badge!
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 md:block md:space-y-3">
+                          {earnedBadges.map((badgeId) => {
+                            const gameId = badgeId.replace('-master', '');
+                            const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
+                            return (
+                              <div
+                                key={badgeId}
+                                className="w-full flex items-center gap-2.5 md:gap-3 p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border bg-yellow-500/10 border-yellow-500/20 text-foreground font-medium"
+                              >
+                                <Award className="w-5 h-5 text-yellow-500 flex-shrink-0" />
+                                <span className="break-words min-w-0 leading-snug">{gameName} Master</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
-                    {!earnedBadges || earnedBadges.length === 0 ? (
-                      <div className="text-center py-6 text-xs sm:text-sm text-muted-foreground">
-                        Complete all the levels of a game to earn its Mastery Badge!
-                      </div>
-                    ) : (
-                      earnedBadges.map((badgeId) => {
-                        const gameId = badgeId.replace('-master', '');
-                        const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
-                        return (
-                          <div
-                            key={badgeId}
-                            className="w-full flex items-center gap-3 p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border block bg-yellow-500/10 border-yellow-500/20 text-foreground font-medium"
-                          >
-                            <Award className="w-5 h-5 text-yellow-500 flex-shrink-0" />
-                            <span>{gameName} Master</span>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
+                </>
               )}
             </div>
 
@@ -482,32 +513,51 @@ export default function ProgressorDashboard() {
               </button>
 
               {showNotifications && (
-                <div className="absolute right-0 mt-3 w-64 md:w-80 bg-card border border-border rounded-[1.5rem] md:rounded-[2rem] shadow-2xl p-4 md:p-6 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                  <div className="flex items-center justify-between mb-4 border-b border-border pb-2">
-                    <h3 className="text-foreground font-bold text-sm md:text-base">Practitioner Assignments</h3>
+                <>
+                  <div
+                    className="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-40 md:hidden"
+                    onClick={() => setShowNotifications(false)}
+                    aria-hidden="true"
+                  />
+                  <div
+                    role="dialog"
+                    aria-label="Practitioner Assignments"
+                    className="fixed inset-x-3 bottom-3 max-h-[75dvh] flex flex-col overflow-hidden bg-card border border-border rounded-[1.5rem] shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] z-50 animate-in fade-in slide-in-from-bottom-4 duration-200 md:animate-in md:fade-in md:slide-in-from-top-2 md:absolute md:inset-auto md:right-0 md:bottom-auto md:mt-3 md:w-80 md:max-h-none md:rounded-[2rem] md:p-6 md:block"
+                  >
+                    <div className="flex items-center justify-between mb-3 md:mb-4 border-b border-border pb-2 flex-shrink-0">
+                      <h3 className="text-foreground font-bold text-sm md:text-base">Practitioner Assignments</h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowNotifications(false)}
+                        className="p-1.5 rounded-full hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors md:hidden cursor-pointer"
+                        aria-label="Close Practitioner Assignments"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-h-0 pr-1 md:max-h-60">
+                      {notifications.length === 0 ? (
+                        <div className="text-center py-6 text-xs sm:text-sm text-muted-foreground">
+                          No new notifications
+                        </div>
+                      ) : (
+                        [...notifications].reverse().map((notif) => (
+                          <button
+                            key={notif.key}
+                            onClick={() => handleNotificationClick(notif)}
+                            className={`w-full text-left p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border block break-words whitespace-normal hover:scale-[1.02] active:scale-95 cursor-pointer ${
+                              notif.read
+                                ? 'bg-secondary/40 border-transparent text-muted-foreground hover:bg-secondary/60'
+                                : 'bg-primary/10 border-primary/20 text-foreground font-medium hover:bg-primary/15'
+                            }`}
+                          >
+                            {notif.text}
+                          </button>
+                        ))
+                      )}
+                    </div>
                   </div>
-                  <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
-                    {notifications.length === 0 ? (
-                      <div className="text-center py-6 text-xs sm:text-sm text-muted-foreground">
-                        No new notifications
-                      </div>
-                    ) : (
-                      [...notifications].reverse().map((notif) => (
-                        <button
-                          key={notif.key}
-                          onClick={() => handleNotificationClick(notif)}
-                          className={`w-full text-left p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border block hover:scale-[1.02] active:scale-95 cursor-pointer ${
-                            notif.read
-                              ? 'bg-secondary/40 border-transparent text-muted-foreground hover:bg-secondary/60'
-                              : 'bg-primary/10 border-primary/20 text-foreground font-medium hover:bg-primary/15'
-                          }`}
-                        >
-                          {notif.text}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </div>
+                </>
               )}
             </div>
 

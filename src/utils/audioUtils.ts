@@ -1,5 +1,5 @@
 import { PHONEME_AUDIO_MAP } from '@/data/phonemeAudioMap';
-import { playTTSAudio } from '@/lib/ttsClient';
+import { playTTSAudio, type PlayTTSOptions } from '@/lib/ttsClient';
 
 export type AudioContentType = 'question' | 'word' | 'phoneme';
 
@@ -178,7 +178,12 @@ export function formatQuestionForTTS(levelNum: number, currentQuestion: any, tar
   return `Does this word contain the ${soundPart} sound?`;
 }
 
-export async function playAzureAudio(text: string, isPhoneme: boolean = false, contentType?: AudioContentType): Promise<void> {
+export async function playAzureAudio(
+  text: string,
+  isPhoneme: boolean = false,
+  contentType?: AudioContentType,
+  options?: PlayTTSOptions
+): Promise<void> {
   if (typeof window === 'undefined' || !text) return;
 
   let resolvedText = text;
@@ -187,7 +192,7 @@ export async function playAzureAudio(text: string, isPhoneme: boolean = false, c
     resolvedText = getSpokenPhonemeSSML(text) || PHONEME_AUDIO_MAP[text] || text;
   }
 
-  await playTTSAudio(resolvedText, isPhoneme, contentType);
+  await playTTSAudio(resolvedText, isPhoneme, contentType, options);
 }
 
 /**
@@ -284,5 +289,45 @@ export function formatPositionPilotVisibleQuestion(visiblePhoneticNotation: stri
  */
 export function formatPositionPilotSpokenQuestion(spokenPronunciationCue: string, _word?: string): string {
   const cue = spokenPronunciationCue.trim().toLowerCase();
+  return `Where do you hear the ${cue} sound?`;
+}
+
+/**
+ * Exact IPA phoneme mappings for Azure Neural TTS (<phoneme alphabet="ipa" ph="...">)
+ * for fricatives, affricates, continuants, and vowels in Position Pilot so en-IN-NeerjaNeural
+ * never mispronounces respelled cues like "shh" or "chuh".
+ * Stops (/d/, /b/, /p/, /r/) retain their established readable cues ("duh", "buh", "puh", "ruh").
+ */
+export const POSITION_PILOT_IPA_CUE_MAP: Record<string, string> = {
+  shh: 'ʃ',
+  chuh: 'tʃ',
+  thh: 'θ',
+  fff: 'f',
+  lll: 'l',
+  mmm: 'm',
+  nnn: 'n',
+  sss: 's',
+  aah: 'æ',
+  ay: 'eɪ',
+  eh: 'ɛ',
+  eee: 'iː',
+  ih: 'ɪ',
+  aww: 'ɒ',
+  oh: 'oʊ',
+  uhh: 'ʌ',
+  oo: 'uː',
+  eye: 'aɪ',
+};
+
+/**
+ * Formats Position Pilot question audio as Azure SSML with <phoneme alphabet="ipa" ph="...">
+ * for ambiguous digraphs/fricatives/affricates/vowels, and readable cues for stops.
+ */
+export function formatPositionPilotTTSSSML(spokenPronunciationCue: string): string {
+  const cue = spokenPronunciationCue.trim().toLowerCase();
+  const ipa = POSITION_PILOT_IPA_CUE_MAP[cue];
+  if (ipa) {
+    return `Where do you hear the <phoneme alphabet="ipa" ph="${ipa}">${cue}</phoneme> sound?`;
+  }
   return `Where do you hear the ${cue} sound?`;
 }

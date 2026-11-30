@@ -18,6 +18,7 @@ import {
   getPositionPilotPronunciationCue,
   formatPositionPilotVisibleQuestion,
   formatPositionPilotSpokenQuestion,
+  formatPositionPilotTTSSSML,
 } from '@/utils/audioUtils';
 import { getPhonemeAudioStr } from '@/data/phonemeAudioMap';
 import { scrubTelemetryText } from '@/lib/monitoring';
@@ -246,6 +247,18 @@ test('Position Pilot maps target sounds to readable pronunciation cues without l
     formatPositionPilotSpokenQuestion('Eye', 'AIM'),
     'Where do you hear the eye sound?'
   );
+  assert.equal(
+    formatPositionPilotTTSSSML('Shh'),
+    'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?'
+  );
+  assert.equal(
+    formatPositionPilotTTSSSML('Chuh'),
+    'Where do you hear the <phoneme alphabet="ipa" ph="tʃ">chuh</phoneme> sound?'
+  );
+  assert.equal(
+    formatPositionPilotTTSSSML('Duh'),
+    'Where do you hear the duh sound?'
+  );
 });
 
 test('Position Pilot dataset preserves all 10 levels, 266 questions, word lists, and answer keys', () => {
@@ -270,6 +283,13 @@ test('Position Pilot dataset preserves all 10 levels, 266 questions, word lists,
       assert.equal(q.visibleQuestionText, `Where do you hear the ${q.visiblePhoneticNotation} sound?`);
       assert.equal(q.spokenQuestionText.includes('/'), false);
       assert.equal(q.spokenQuestionText, `Where do you hear the ${q.spokenPronunciationCue.toLowerCase()} sound?`);
+      assert.ok(q.spokenTTSSSML && q.spokenTTSSSML.length > 0);
+      if (q.targetSound === 'sh') {
+        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="ʃ">shh</phoneme>'));
+      }
+      if (q.targetSound === 'ch') {
+        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="tʃ">chuh</phoneme>'));
+      }
       // Cache compatibility: ensure new spoken text differs from legacy raw-phoneme prompt
       assert.notEqual(
         q.spokenQuestionText,

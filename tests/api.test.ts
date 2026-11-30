@@ -152,6 +152,14 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
       valid,
       'Does the word have the <break time="200ms"/><sub alias="shh">sh</sub><break time="200ms"/> sound?'
     );
+    const validPhoneme = formatSSMLBody(
+      'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?',
+      false
+    );
+    assert.equal(
+      validPhoneme,
+      'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?'
+    );
     const evil = formatSSMLBody('<sub alias="x"><audio src="evil"/></sub></speak><script>alert(1)</script>', false);
     assert.equal(evil.includes('<audio'), false);
     assert.equal(evil.includes('</speak>'), false);

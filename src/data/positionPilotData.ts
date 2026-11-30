@@ -1,5 +1,6 @@
 import {
   formatPositionPilotSpokenQuestion,
+  formatPositionPilotTTSSSML,
   formatPositionPilotVisibleQuestion,
   getPositionPilotPronunciationCue,
 } from '@/utils/audioUtils';
@@ -18,6 +19,7 @@ export interface PositionPilotQuestion extends PositionPilotRawQuestion {
   correctPosition: 'START' | 'MIDDLE' | 'END' | string | string[];
   visibleQuestionText: string;
   spokenQuestionText: string;
+  spokenTTSSSML: string;
 }
 
 export interface PositionPilotRawLevel {
@@ -399,6 +401,7 @@ export const positionPilotData: PositionPilotLevel[] = rawPositionPilotData.map(
     const correctPosition = q.correctPosition ?? toCorrectPosition(q.position);
     const visibleQuestionText = formatPositionPilotVisibleQuestion(visiblePhoneticNotation, q.word);
     const spokenQuestionText = formatPositionPilotSpokenQuestion(spokenPronunciationCue, q.word);
+    const spokenTTSSSML = formatPositionPilotTTSSSML(spokenPronunciationCue);
 
     return {
       ...q,
@@ -408,6 +411,7 @@ export const positionPilotData: PositionPilotLevel[] = rawPositionPilotData.map(
       correctPosition,
       visibleQuestionText,
       spokenQuestionText,
+      spokenTTSSSML,
     };
   }),
 }));

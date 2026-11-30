@@ -358,9 +358,9 @@ export function formatSSMLBody(text: string, isPhoneme: boolean): string {
     return escapeXml(clean);
   }
 
-  // Strictly allow only safe <break time="...ms"/> and <sub alias="...">...</sub> tags with XML-escaped content
-  if (/<(break|sub)\b/i.test(cleanText)) {
-    const tagRegex = /(<break\s+time="\d{1,4}ms"\s*\/>|<sub\s+alias="[a-zA-Z0-9\s'-]{1,32}">[^<>]*<\/sub>)/gi;
+  // Strictly allow only safe <break time="...ms"/>, <sub alias="...">...</sub>, and <phoneme alphabet="ipa" ph="...">...</phoneme> tags with XML-escaped content
+  if (/<(break|sub|phoneme)\b/i.test(cleanText)) {
+    const tagRegex = /(<break\s+time="\d{1,4}ms"\s*\/>|<sub\s+alias="[a-zA-Z0-9\s'-]{1,32}">[^<>]*<\/sub>|<phoneme\s+alphabet="ipa"\s+ph="[^"<>]{1,16}">[^<>]*<\/phoneme>)/gi;
     const parts = cleanText.split(tagRegex);
     return parts.map((part) => {
       const breakMatch = /^<break\s+time="(\d{1,4}ms)"\s*\/>$/i.exec(part);
@@ -370,6 +370,10 @@ export function formatSSMLBody(text: string, isPhoneme: boolean): string {
       const subMatch = /^<sub\s+alias="([a-zA-Z0-9\s'-]{1,32})">([^<>]*)<\/sub>$/i.exec(part);
       if (subMatch) {
         return `<sub alias="${escapeXml(subMatch[1])}">${escapeXml(subMatch[2])}</sub>`;
+      }
+      const phonemeMatch = /^<phoneme\s+alphabet="ipa"\s+ph="([^"<>]{1,16})">([^<>]*)<\/phoneme>$/i.exec(part);
+      if (phonemeMatch) {
+        return `<phoneme alphabet="ipa" ph="${escapeXml(phonemeMatch[1])}">${escapeXml(phonemeMatch[2])}</phoneme>`;
       }
       return escapeXml(part);
     }).join('');

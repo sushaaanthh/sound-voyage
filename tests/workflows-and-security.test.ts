@@ -159,13 +159,21 @@ test('playTTSAudio awaits completion, handles repeated playback, and falls back 
   await playTTSAudio('Where do you hear the <sub alias="shh">sh</sub> sound?', false, 'question');
   assert.deepEqual(spokenFallbackTexts, ['Where do you hear the shh sound?']);
 
-  // 3. Network failure triggers browser speechSynthesis fallback
+  // 3. Network failure triggers browser speechSynthesis fallback when allowed
   clearTTSAudioCache();
   globalThis.fetch = (async () => {
     throw new Error('NetworkError');
   }) as typeof fetch;
   await playTTSAudio('cat', false, 'word');
   assert.deepEqual(spokenFallbackTexts, ['Where do you hear the shh sound?', 'cat']);
+
+  // 4. disableBrowserFallback (Position Pilot mode) never invokes speechSynthesis and rejects clearly
+  const countBeforeStrict = spokenFallbackTexts.length;
+  await assert.rejects(
+    () => playTTSAudio('Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?', false, 'question', { disableBrowserFallback: true }),
+    /Azure TTS audio generation failed/
+  );
+  assert.equal(spokenFallbackTexts.length, countBeforeStrict);
 });
 
 test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/synk dual-key progression', async (t) => {

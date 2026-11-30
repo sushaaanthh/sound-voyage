@@ -10,8 +10,13 @@ import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
 import { positionPilotData, PositionPilotQuestion } from '@/data/positionPilotData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
-import { playAzureAudio, formatPositionPilotSpokenQuestion, type AudioContentType } from '@/utils/audioUtils';
+import {
+  playAzureAudio,
+  formatPositionPilotTTSSSML,
+  type AudioContentType,
+} from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
+import { toast } from 'sonner';
 
 const CHOICES = [
   { label: 'First Sound', value: 'START' },
@@ -109,9 +114,10 @@ export default function PositionPilot() {
   const playIndianAudio = async (text: string, contentType?: AudioContentType) => {
     setIsPlaying(true);
     try {
-      await playAzureAudio(text, false, contentType);
-    } catch {
-      // ignore playback errors
+      await playAzureAudio(text, false, contentType, { disableBrowserFallback: true });
+    } catch (err) {
+      console.error('[PositionPilot] Azure audio playback failed:', err);
+      toast.error('Audio playback failed. Please try again.');
     } finally {
       setIsPlaying(false);
     }
@@ -139,8 +145,8 @@ export default function PositionPilot() {
   const getQuestionAudioText = () => {
     if (!currentQuestion) return '';
     return (
-      currentQuestion.spokenQuestionText ||
-      formatPositionPilotSpokenQuestion(currentQuestion.spokenPronunciationCue, currentQuestion.word)
+      currentQuestion.spokenTTSSSML ||
+      formatPositionPilotTTSSSML(currentQuestion.spokenPronunciationCue)
     );
   };
 
