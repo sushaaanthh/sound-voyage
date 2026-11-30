@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { validateStagingEnvironment } from './integration/staging-guard.ts';
 
 process.env.APP_ORIGIN = 'https://sound-voyage-app.vercel.app';
 process.env.VITE_DB_URL = 'https://test-project.supabase.co';
@@ -556,5 +557,162 @@ test('Production shared rate limiting fails closed (503) when Redis and DB limit
     globalThis.fetch = origFetch;
     if (origStrict === undefined) delete process.env.ENFORCE_SHARED_RATE_LIMIT;
     else process.env.ENFORCE_SHARED_RATE_LIMIT = origStrict;
+  }
+});
+
+test('Staging environment guard fails closed on missing, malformed, colliding, or mismatched configs', () => {
+  const stagingAnon = makeJwt({ role: 'anon', ref: 'stgproj123' });
+  const stagingService = makeJwt({ role: 'service_role', ref: 'stgproj123' });
+  const wrongRefService = makeJwt({ role: 'service_role', ref: 'prodproj999' });
+
+  // Missing PRODUCTION_SUPABASE_URL
+  assert.throws(
+    () =>
+      validateStagingEnvironment({
+        STAGING_SUPABASE_URL: 'https://stgproj123.supabase.co',
+        STAGING_SUPABASE_ANON_KEY: stagingAnon,
+        STAGING_SUPABASE_SERVICE_ROLE_KEY: stagingService,
+      }),
+    /SAFETY ABORT/
+  );
+
+  // Malformed or insecure HTTP URL
+  assert.throws(
+    () =>
+      validateStagingEnvironment({
+        STAGING_SUPABASE_URL: 'http://stgproj123.supabase.co',
+        STAGING_SUPABASE_ANON_KEY: stagingAnon,
+        STAGING_SUPABASE_SERVICE_ROLE_KEY: stagingService,
+        PRODUCTION_SUPABASE_URL: 'https://prodproj999.supabase.co',
+      }),
+    /https:\/\//
+  );
+
+  // Production / Staging URL collision
+  assert.throws(
+    () =>
+      validateStagingEnvironment({
+        STAGING_SUPABASE_URL: 'https://prodproj999.supabase.co',
+        STAGING_SUPABASE_ANON_KEY: stagingAnon,
+        STAGING_SUPABASE_SERVICE_ROLE_KEY: stagingService,
+        PRODUCTION_SUPABASE_URL: 'https://prodproj999.supabase.co',
+      }),
+    /must never match/
+  );
+
+  // Key project ref mismatch
+  assert.throws(
+    () =>
+      validateStagingEnvironment({
+        STAGING_SUPABASE_URL: 'https://stgproj123.supabase.co',
+        STAGING_SUPABASE_ANON_KEY: stagingAnon,
+        STAGING_SUPABASE_SERVICE_ROLE_KEY: wrongRefService,
+        PRODUCTION_SUPABASE_URL: 'https://prodproj999.supabase.co',
+      }),
+    /project ref does not match/
+  );
+
+  // Valid isolated staging config passes
+  const valid = validateStagingEnvironment({
+    STAGING_SUPABASE_URL: 'https://stgproj123.supabase.co',
+    STAGING_SUPABASE_ANON_KEY: stagingAnon,
+    STAGING_SUPABASE_SERVICE_ROLE_KEY: stagingService,
+    PRODUCTION_SUPABASE_URL: 'https://prodproj999.supabase.co',
+  });
+  assert.equal(valid.stagingProjectRef, 'stgproj123');
+});
+
+test('Security remediation migration enforces default Admin MFA, service_role telemetry/preauth, bound push dedup & deletion outbox', () => {
+  const root = process.cwd();
+  const sql = fs.readFileSync(
+    path.join(root, 'supabase', 'migrations', '20261130_security_remediation.sql'),
+    'utf8'
+  );
+  assert.match(sql, /ALTER COLUMN mfa_enforced SET DEFAULT true/i);
+  assert.match(sql, /mfa_enforced = true/i);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.record_api_telemetry_event[\s\S]+FROM PUBLIC, anon, authenticated/i);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.consume_preauth_rate_limit[\s\S]+FROM PUBLIC, anon, authenticated/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.account_deletion_jobs/i);
+  assert.match(sql, /CREATE OR REPLACE FUNCTION public\.admin_finalize_account_deletion_job/i);
+  assert.match(sql, /owns_progressor_as_practitioner/i);
+});
+
+test('Account deletion outbox recovers cleanly when DB was deleted in an earlier partial failure', async () => {
+  const origFetch = globalThis.fetch;
+  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
+
+  // Re-import fresh handler instance with SUPABASE_SERVICE_ROLE_KEY populated
+  const { default: adminHandlerWithKey } = await import(`../api/admin/[action].ts?recheck=${Date.now()}`);
+  const aal2Token = makeJwt({ sub: 'admin-1', role: 'authenticated', aal: 'aal2' });
+
+  let manageDeleteCalled = false;
+  let finalizeCalledWith: any = null;
+
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('/auth/v1/user')) {
+      return jsonFetchResponse({ id: 'admin-1', email: 'sushanthsapare@gmail.com' });
+    }
+    if (url.includes('/rpc/consume_api_rate_limit')) {
+      return jsonFetchResponse({ allowed: true, count: 1, retry_after_sec: 0 });
+    }
+    if (url.includes('/rpc/verify_admin_session')) {
+      return jsonFetchResponse({
+        authorized: true,
+        id: 'adm-uuid-1',
+        email: 'sushanthsapare@gmail.com',
+        full_name: 'Sushanth Sapare',
+        role: 'admin',
+        mfa_enforced: true,
+        aal: 'aal2',
+      });
+    }
+    if (url.includes('/rpc/admin_preflight_account_deletion')) {
+      return jsonFetchResponse({
+        exists: true,
+        already_deleted: false,
+        db_already_deleted: true,
+        eligible: true,
+        auth_user_id: '00000000-0000-4000-8000-000000000777',
+      });
+    }
+    if (url.includes('/rpc/admin_manage_account_deletion')) {
+      manageDeleteCalled = true;
+      return jsonFetchResponse({});
+    }
+    if (url.includes('/auth/v1/admin/users/00000000-0000-4000-8000-000000000777')) {
+      return jsonFetchResponse({}, 200);
+    }
+    if (url.includes('/rpc/admin_finalize_account_deletion_job')) {
+      finalizeCalledWith = JSON.parse(String(init?.body || '{}'));
+      return jsonFetchResponse(null);
+    }
+    return jsonFetchResponse({}, 500);
+  };
+
+  try {
+    const res = createMockRes();
+    await adminHandlerWithKey(
+      {
+        method: 'POST',
+        query: { action: 'users' },
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          authorization: `Bearer ${aal2Token}`,
+        },
+        body: { action: 'execute', role: 'parent', targetId: 'parent-1', confirmId: 'parent-1' },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.recoveredFromPartial, true);
+    assert.equal(res.body.authAccountRemoved, true);
+    assert.equal(manageDeleteCalled, false, 'Should not re-run DB cleanup when outbox already recorded db_already_deleted');
+    assert.equal(finalizeCalledWith?.p_auth_deleted, true);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
   }
 });

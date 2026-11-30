@@ -32,15 +32,7 @@ jobs:
         run: pnpm audit --audit-level=high
 
       - name: Repository secret & .env tracking scan
-        run: |
-          if git ls-files .env .env.* | grep -vq '^\.env\.example$'; then
-            echo "ERROR: Tracked .env file detected in repository!"
-            exit 1
-          fi
-          if git grep -nE 'AIzaSy[0-9A-Za-z_-]{15}|eyJhbGciOi[0-9A-Za-z_-]{20}\.[0-9A-Za-z_-]{10}|SUPABASE_SERVICE_ROLE_KEY=[^[:space:]]|AZURE_SPEECH_KEY=[^[:space:]]|VAPID_PRIVATE_KEY=[^[:space:]]' -- ':!.env.example' ':!tests/'; then
-            echo "ERROR: Potential hardcoded secret detected in tracked source!"
-            exit 1
-          fi
+        run: node scripts/secret-scan.mjs
 
       - name: TypeScript typecheck (frontend & strict serverless APIs)
         run: |

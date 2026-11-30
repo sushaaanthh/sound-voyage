@@ -91,7 +91,6 @@ async function runWithConcurrency<T>(
 }
 
 async function recordAdminApiTelemetry(
-  client: ReturnType<typeof createClient<any>>,
   outcome: 'success' | 'error' | 'rate_limited',
   statusCode: number,
   durationMs: number,
@@ -99,7 +98,14 @@ async function recordAdminApiTelemetry(
   errorCode?: string
 ): Promise<void> {
   try {
-    await client.rpc('record_api_telemetry_event', {
+    if (!supabaseUrl || !serviceRoleKey) return;
+    const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2000) }),
+      },
+    });
+    await adminClient.rpc('record_api_telemetry_event', {
       p_service: 'admin',
       p_outcome: outcome,
       p_status_code: statusCode,
@@ -342,7 +348,7 @@ export default async function handler(req: any, res: any) {
   }
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
-    await recordAdminApiTelemetry(client, 'rate_limited', 429, Date.now() - startedAt, requestId);
+    await recordAdminApiTelemetry('rate_limited', 429, Date.now() - startedAt, requestId);
     console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: `/api/admin/${action}`, service: 'admin', event: 'rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
@@ -480,13 +486,30 @@ export default async function handler(req: any, res: any) {
         }
 
         const authUid = typeof preflight?.auth_user_id === 'string' ? preflight.auth_user_id : null;
+        const dbAlreadyDeleted = Boolean(preflight?.db_already_deleted);
+
+        if (authUid && !serviceRoleKey) {
+          return res.status(503).json({
+            error: 'Server administration credentials are required to delete authentication accounts. No records were modified.',
+          });
+        }
+
+        // Step 1: Execute durable DB cleanup + deletion outbox record (unless already completed in an earlier partial run)
+        if (!dbAlreadyDeleted) {
+          const { error: dbErr } = await client.rpc('admin_manage_account_deletion', {
+            p_action: 'execute',
+            p_role: role,
+            p_target_id: targetId,
+            p_confirm_id: confirmId,
+          });
+          if (dbErr) {
+            return res.status(400).json({ error: dbErr.message || 'Account deletion operation failed' });
+          }
+        }
+
+        // Step 2: Remove Supabase Auth account and finalize outbox job (safe retry if Auth fails transiently)
         let authUserDeleted = false;
         if (authUid) {
-          if (!serviceRoleKey) {
-            return res.status(503).json({
-              error: 'Server administration credentials are required to delete authentication accounts. No records were modified.',
-            });
-          }
           try {
             const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
               auth: { persistSession: false, autoRefreshToken: false },
@@ -498,36 +521,47 @@ export default async function handler(req: any, res: any) {
               if (status === 404 || msg.includes('not found')) {
                 authUserDeleted = true;
               } else {
+                await client.rpc('admin_finalize_account_deletion_job', {
+                  p_role: role,
+                  p_target_id: targetId,
+                  p_auth_deleted: false,
+                  p_error: 'auth_admin_delete_error',
+                });
                 console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/admin/users', service: 'admin', event: 'auth_delete_failed', requestId, status: 502, err: 'auth_admin_delete_error' }));
                 return res.status(502).json({
-                  error: 'Failed to remove authentication account. No database records were deleted; please retry.',
+                  error: 'Database records removed; authentication account cleanup failed and can be safely retried.',
+                  retryable: true,
                 });
               }
             } else {
               authUserDeleted = true;
             }
           } catch {
+            await client.rpc('admin_finalize_account_deletion_job', {
+              p_role: role,
+              p_target_id: targetId,
+              p_auth_deleted: false,
+              p_error: 'auth_delete_exception',
+            });
             return res.status(502).json({
-              error: 'Authentication deletion request failed. No database records were deleted; please retry.',
+              error: 'Authentication deletion request failed; retry execute to complete remaining cleanup.',
+              retryable: true,
             });
           }
-        }
 
-        const { data, error } = await client.rpc('admin_manage_account_deletion', {
-          p_action: 'execute',
-          p_role: role,
-          p_target_id: targetId,
-          p_confirm_id: confirmId,
-        });
-        if (error) {
-          return res.status(400).json({ error: error.message || 'Account deletion operation failed' });
+          await client.rpc('admin_finalize_account_deletion_job', {
+            p_role: role,
+            p_target_id: targetId,
+            p_auth_deleted: true,
+            p_error: null,
+          });
         }
 
         console.info(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/admin/users', service: 'admin', event: 'user_deleted', requestId, role, status: 200, durationMs: Date.now() - startedAt }));
         return res.status(200).json({
-          success: Boolean(data?.success ?? true),
-          deleted: Boolean(data?.deleted ?? true),
-          idempotent: Boolean(data?.idempotent),
+          success: true,
+          deleted: true,
+          recoveredFromPartial: dbAlreadyDeleted,
           authAccountRemoved: authUid ? authUserDeleted : null,
         });
       }

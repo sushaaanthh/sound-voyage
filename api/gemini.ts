@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { createClient } from '@supabase/supabase-js';
 
@@ -7,6 +8,7 @@ const genAI = new GoogleGenerativeAI(apiKey || '');
 
 const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
 const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const APP_ORIGIN = process.env.APP_ORIGIN || '';
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
@@ -87,7 +89,7 @@ function isProductionStrictRateLimit(): boolean {
 }
 
 async function recordGeminiTelemetry(
-  token: string,
+  _token: string,
   outcome: 'success' | 'error' | 'timeout' | 'rate_limited',
   statusCode: number,
   durationMs: number,
@@ -95,11 +97,10 @@ async function recordGeminiTelemetry(
   errorCode?: string
 ): Promise<void> {
   try {
-    if (!supabaseUrl || !supabaseAnonKey) return;
-    const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
+    if (!supabaseUrl || !serviceRoleKey) return;
+    const client = createClient<any>(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
-        headers: { Authorization: `Bearer ${token}` },
         fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2000) }),
       },
     });
@@ -114,6 +115,44 @@ async function recordGeminiTelemetry(
   } catch {
     // Non-fatal telemetry logging failure
   }
+}
+
+async function checkSharedPreAuthRateLimit(
+  clientIp: string
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
+  const upstash = await checkUpstashRateLimit(`rl:preauth:gemini:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
+  if (upstash) return upstash;
+
+  if (supabaseUrl && serviceRoleKey) {
+    try {
+      const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
+        },
+      });
+      const { data, error } = await adminClient.rpc('consume_preauth_rate_limit', {
+        p_endpoint: 'gemini',
+        p_client_key: clientIp,
+        p_max_requests: PREAUTH_IP_MAX_REQUESTS,
+        p_window_seconds: RATE_LIMIT_WINDOW_SEC,
+      });
+      if (!error && data && typeof data.allowed === 'boolean') {
+        return {
+          allowed: data.allowed,
+          count: Number(data.count ?? 0),
+          retryAfterSec: Number(data.retry_after_sec ?? RATE_LIMIT_WINDOW_SEC),
+        };
+      }
+    } catch {
+      // Check strict production policy before fallback
+    }
+  }
+
+  if (isProductionStrictRateLimit()) {
+    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
+  }
+  return checkMemoryRateLimit(`preauth:gemini:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
 }
 
 async function checkSharedUserRateLimit(
@@ -161,11 +200,17 @@ async function checkSharedUserRateLimit(
 function getTrustedClientIp(req: any): string {
   const vercelIp = req.headers?.['x-vercel-forwarded-for'];
   if (typeof vercelIp === 'string' && vercelIp.trim()) {
-    return vercelIp.split(',')[0].trim();
+    const candidate = vercelIp.split(',')[0].trim();
+    if (net.isIP(candidate)) return candidate;
   }
   const realIp = req.headers?.['x-real-ip'];
   if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
+    const candidate = realIp.trim();
+    if (net.isIP(candidate)) return candidate;
+  }
+  const remoteAddr = req.socket?.remoteAddress;
+  if (typeof remoteAddr === 'string' && net.isIP(remoteAddr.trim())) {
+    return remoteAddr.trim();
   }
   return 'unknown';
 }
@@ -289,9 +334,13 @@ export default async function handler(req: any, res: any) {
   }
 
   const clientIp = getTrustedClientIp(req);
-  const preAuthLimit = checkMemoryRateLimit(`preauth:gemini:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
+  const preAuthLimit = await checkSharedPreAuthRateLimit(clientIp);
+  if (preAuthLimit.unavailable) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'preauth_rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
+    return res.status(503).json({ error: 'Service temporarily unavailable. Please retry shortly.' });
+  }
   if (!preAuthLimit.allowed) {
-    console.warn(JSON.stringify({ ts: new Date().toISOString(), service: 'gemini', event: 'preauth_rate_limited', requestId, status: 429 }));
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'preauth_rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));
     res.setHeader('Retry-After', String(preAuthLimit.retryAfterSec));
     return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
   }

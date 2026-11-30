@@ -16,21 +16,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { validateStagingEnvironment } from './staging-guard.ts';
 
-const STAGING_URL = (process.env.STAGING_SUPABASE_URL || '').trim();
-const STAGING_ANON_KEY = (process.env.STAGING_SUPABASE_ANON_KEY || '').trim();
-const STAGING_SERVICE_KEY = (process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY || '').trim();
-const PROD_URL = (process.env.PRODUCTION_SUPABASE_URL || '').trim();
-
-if (!STAGING_URL || !STAGING_ANON_KEY || !STAGING_SERVICE_KEY) {
-  throw new Error(
-    'Refusing to run integration tests: STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY, and STAGING_SUPABASE_SERVICE_ROLE_KEY are required.'
-  );
-}
-
-if (PROD_URL && STAGING_URL.replace(/\/+$/, '') === PROD_URL.replace(/\/+$/, '')) {
-  throw new Error('SAFETY ABORT: STAGING_SUPABASE_URL must never match PRODUCTION_SUPABASE_URL.');
-}
+const stagingConfig = validateStagingEnvironment(process.env);
+const STAGING_URL = stagingConfig.stagingUrl;
+const STAGING_ANON_KEY = stagingConfig.stagingAnonKey;
+const STAGING_SERVICE_KEY = stagingConfig.stagingServiceKey;
 
 function makeClient(accessToken?: string): SupabaseClient<any> {
   return createClient<any>(STAGING_URL, STAGING_ANON_KEY, {
@@ -351,9 +342,33 @@ test('Staging Supabase integration: RLS, atomic claims, deactivation, MFA, push 
     p_limit: 20,
   });
   assert.ifError(auditReadErr);
-  assert.ok(Array.isArray(auditRows) && auditRows.some((r: any) => r.target_id === progId && r.action_type === 'user_deleted_safely'));
+  assert.ok(Array.isArray(auditRows) && auditRows.some((r: any) => r.target_id === progId && r.action_type === 'user_db_deleted'));
 
-  // Provisioning idempotency: repeated call never errors cleanly (does not overwrite existing admins)
+  // Negative security checks: ordinary authenticated users cannot forge telemetry, call preauth limiter, or reserve other users' push dedup keys
+  const { error: forgedTelemetryErr } = await pracA.client.rpc('record_api_telemetry_event', {
+    p_service: 'gemini',
+    p_outcome: 'error',
+    p_status_code: 500,
+  });
+  assert.ok(forgedTelemetryErr, 'Ordinary authenticated user must not execute record_api_telemetry_event');
+
+  const { error: preauthRpcErr } = await pracA.client.rpc('consume_preauth_rate_limit', {
+    p_endpoint: 'tts',
+    p_client_key: '1.2.3.4',
+    p_max_requests: 100,
+    p_window_seconds: 60,
+  });
+  assert.ok(preauthRpcErr, 'Ordinary authenticated user must not execute consume_preauth_rate_limit');
+
+  const { error: crossDedupErr } = await pracB.client.rpc('check_push_dedup', {
+    p_event_type: 'assignment_updated',
+    p_progressor_id: progId,
+    p_badge_earned: false,
+    p_ttl_seconds: 10,
+  });
+  assert.ok(crossDedupErr, 'Practitioner B cannot reserve push dedup slot for another practitioner child');
+
+  // Provisioning idempotency: repeated call never overwrites existing admins
   const { error: provErr } = await serviceClient.rpc('provision_initial_admin');
   assert.ifError(provErr);
 });

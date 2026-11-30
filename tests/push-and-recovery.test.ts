@@ -350,3 +350,52 @@ test('Push dispatcher deduplicates endpoints within batch and retries transient 
   assert.equal(res.body.sent, 1);
   assert.equal(pushPosts, 2, 'Deduplicated duplicate endpoint row and retried once after transient 503');
 });
+
+test('Push dispatcher fails closed (503) in production if shared deduplication store is unavailable', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const origStrict = process.env.ENFORCE_SHARED_RATE_LIMIT;
+  process.env.ENFORCE_SHARED_RATE_LIMIT = 'true';
+  const JWT_PRAC = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1aWQtcHJhYy1kZWR1cCJ9.sig';
+
+  globalThis.fetch = (async (url: any) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) {
+      return new Response(JSON.stringify({ id: 'uid-prac-dedup' }), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/consume_api_rate_limit')) {
+      return new Response(JSON.stringify({ allowed: true, count: 1, retry_after_sec: 60 }), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/get_public_platform_config')) {
+      return new Response(JSON.stringify({ push_notifications_enabled: true }), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/get_authorized_push_targets')) {
+      return new Response(JSON.stringify([{ subscription_id: 's1', endpoint: 'https://fcm.googleapis.com/fcm/send/a' }]), { status: 200 });
+    }
+    if (u.includes('/rest/v1/rpc/check_push_dedup')) {
+      return new Response(JSON.stringify({ message: 'db unavailable' }), { status: 503 });
+    }
+    return new Response('{}', { status: 500 });
+  }) as typeof fetch;
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (origStrict === undefined) delete process.env.ENFORCE_SHARED_RATE_LIMIT;
+    else process.env.ENFORCE_SHARED_RATE_LIMIT = origStrict;
+  });
+
+  const res = createMockRes();
+  await sendHandler(
+    {
+      method: 'POST',
+      headers: {
+        origin: 'https://sound-voyage-app.vercel.app',
+        authorization: `Bearer ${JWT_PRAC}`,
+        'content-type': 'application/json',
+      },
+      body: { eventType: 'assignment_updated', progressorId: 'PRG-DEDUP1' },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 503);
+});

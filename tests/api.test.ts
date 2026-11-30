@@ -263,4 +263,53 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     assert.equal(resRate.statusCode, 429);
     assert.ok(Number(resRate.headers['retry-after']) >= 1);
   });
+
+  await t.test('Pre-auth rate limiting fails closed (503) in production on timeout/outage and falls back in dev', async () => {
+    const origRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const origRedisTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const origStrict = process.env.ENFORCE_SHARED_RATE_LIMIT;
+
+    // 1. Strict production outage/timeout -> 503 fail closed
+    process.env.ENFORCE_SHARED_RATE_LIMIT = 'true';
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+    const { default: telemetryProdHandler } = await import(`../api/telemetry.ts?strict=${Date.now()}`);
+    const resProd503 = createMockRes();
+    await telemetryProdHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          'content-type': 'application/json',
+          'x-real-ip': '203.0.113.45',
+        },
+        body: { kind: 'runtime_error', message: 'test' },
+      },
+      resProd503
+    );
+    assert.equal(resProd503.statusCode, 503);
+
+    // 2. Non-production development fallback -> accepts within per-IP threshold
+    delete process.env.ENFORCE_SHARED_RATE_LIMIT;
+    const { default: telemetryDevHandler } = await import(`../api/telemetry.ts?dev=${Date.now()}`);
+    const resDev202 = createMockRes();
+    await telemetryDevHandler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          'content-type': 'application/json',
+          'x-real-ip': '203.0.113.46',
+        },
+        body: { kind: 'runtime_error', message: 'dev fallback test' },
+      },
+      resDev202
+    );
+    assert.equal(resDev202.statusCode, 202);
+
+    if (origRedisUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = origRedisUrl;
+    if (origRedisTok !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = origRedisTok;
+    if (origStrict !== undefined) process.env.ENFORCE_SHARED_RATE_LIMIT = origStrict;
+  });
 });

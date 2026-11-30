@@ -1,3 +1,5 @@
+import { clearTTSAudioCache } from '@/lib/ttsClient';
+
 const SESSION_STORAGE_KEYS = [
   'voyage_progressor_id',
   'voyage_progressor_name',
@@ -21,6 +23,7 @@ export function clearVoyageSessionStorage(): void {
       sessionStorage.removeItem(key);
     }
     localStorage.removeItem('viewedBadgesCount');
+    clearTTSAudioCache();
   } catch {
     // Ignore storage access errors in restricted browser contexts
   }

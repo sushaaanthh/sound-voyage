@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
+import net from 'node:net';
+import { createClient } from '@supabase/supabase-js';
 
 const APP_ORIGIN = process.env.APP_ORIGIN || '';
+const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -55,16 +59,63 @@ function checkMemoryRateLimit(key: string): boolean {
   return true;
 }
 
+const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
+void supabaseAnonKey;
+
+function isProductionStrictRateLimit(): boolean {
+  return process.env.VERCEL_ENV === 'production' || process.env.ENFORCE_SHARED_RATE_LIMIT === 'true';
+}
+
 function getTrustedClientIp(req: any): string {
   const vercelIp = req.headers?.['x-vercel-forwarded-for'];
   if (typeof vercelIp === 'string' && vercelIp.trim()) {
-    return vercelIp.split(',')[0].trim();
+    const candidate = vercelIp.split(',')[0].trim();
+    if (net.isIP(candidate)) return candidate;
   }
   const realIp = req.headers?.['x-real-ip'];
   if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
+    const candidate = realIp.trim();
+    if (net.isIP(candidate)) return candidate;
+  }
+  const remoteAddr = req.socket?.remoteAddress;
+  if (typeof remoteAddr === 'string' && net.isIP(remoteAddr.trim())) {
+    return remoteAddr.trim();
   }
   return 'unknown';
+}
+
+async function checkSharedTelemetryRateLimit(
+  clientIp: string
+): Promise<{ allowed: boolean; unavailable?: boolean }> {
+  const upstash = await checkUpstashTelemetryLimit(clientIp);
+  if (upstash !== null) return { allowed: upstash };
+
+  if (supabaseUrl && serviceRoleKey) {
+    try {
+      const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2500) }),
+        },
+      });
+      const { data, error } = await adminClient.rpc('consume_preauth_rate_limit', {
+        p_endpoint: 'telemetry',
+        p_client_key: clientIp,
+        p_max_requests: RATE_LIMIT_MAX_EVENTS,
+        p_window_seconds: RATE_LIMIT_WINDOW_SEC,
+      });
+      if (!error && data && typeof data.allowed === 'boolean') {
+        return { allowed: data.allowed };
+      }
+    } catch {
+      // Check strict production policy before fallback
+    }
+  }
+
+  if (isProductionStrictRateLimit()) {
+    return { allowed: false, unavailable: true };
+  }
+  return { allowed: checkMemoryRateLimit(`telemetry:${clientIp}`) };
 }
 
 function resolveCorsOrigin(req: any): { allowed: boolean; originHeader: string | null } {
@@ -141,9 +192,11 @@ export default async function handler(req: any, res: any) {
   }
 
   const clientIp = getTrustedClientIp(req);
-  const sharedAllowed = await checkUpstashTelemetryLimit(clientIp);
-  const allowed = sharedAllowed !== null ? sharedAllowed : checkMemoryRateLimit(`telemetry:${clientIp}`);
-  if (!allowed) {
+  const limit = await checkSharedTelemetryRateLimit(clientIp);
+  if (limit.unavailable) {
+    return res.status(503).json({ error: 'Telemetry rate limiter temporarily unavailable' });
+  }
+  if (!limit.allowed) {
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
 

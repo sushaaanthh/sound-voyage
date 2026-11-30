@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
 const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const APP_ORIGIN = process.env.APP_ORIGIN || '';
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
@@ -62,9 +63,13 @@ function isDuplicateEvent(dedupKey: string): boolean {
 }
 
 async function isDuplicateEventDistributed(
-  dedupKey: string,
+  userId: string,
+  eventType: string,
+  progressorId: string | undefined,
+  badgeEarned: boolean,
   client: ReturnType<typeof createClient<any>>
-): Promise<boolean> {
+): Promise<{ duplicate: boolean; unavailable?: boolean }> {
+  const dedupKey = `${eventType}:${userId}:${progressorId || 'self'}:${badgeEarned}`;
   if (UPSTASH_URL && UPSTASH_TOKEN) {
     try {
       const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
@@ -79,7 +84,7 @@ async function isDuplicateEventDistributed(
       });
       if (resp.ok) {
         const results = await resp.json();
-        return results?.[0]?.result !== 'OK';
+        return { duplicate: results?.[0]?.result !== 'OK' };
       }
     } catch {
       // Fall through to Postgres RPC dedup
@@ -88,17 +93,22 @@ async function isDuplicateEventDistributed(
 
   try {
     const { data, error } = await client.rpc('check_push_dedup', {
-      p_dedup_key: dedupKey,
+      p_event_type: eventType,
+      p_progressor_id: progressorId ?? null,
+      p_badge_earned: badgeEarned,
       p_ttl_seconds: DEDUP_WINDOW_SEC,
     });
     if (!error && typeof data === 'boolean') {
-      return data;
+      return { duplicate: data };
     }
   } catch {
-    // Fall back to in-memory only outside strict production
+    // Check strict production policy before fallback
   }
 
-  return isDuplicateEvent(dedupKey);
+  if (isProductionStrictRateLimit()) {
+    return { duplicate: false, unavailable: true };
+  }
+  return { duplicate: isDuplicateEvent(dedupKey) };
 }
 
 function isProductionStrictRateLimit(): boolean {
@@ -123,7 +133,6 @@ async function runWithConcurrency<T>(
 }
 
 async function recordPushApiTelemetry(
-  client: ReturnType<typeof createClient<any>>,
   outcome: 'success' | 'error' | 'rate_limited',
   statusCode: number,
   durationMs: number,
@@ -131,7 +140,14 @@ async function recordPushApiTelemetry(
   errorCode?: string
 ): Promise<void> {
   try {
-    await client.rpc('record_api_telemetry_event', {
+    if (!supabaseUrl || !serviceRoleKey) return;
+    const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2000) }),
+      },
+    });
+    await adminClient.rpc('record_api_telemetry_event', {
       p_service: 'push',
       p_outcome: outcome,
       p_status_code: statusCode,
@@ -462,7 +478,7 @@ export default async function handler(req: any, res: any) {
   }
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
-    await recordPushApiTelemetry(client, 'rate_limited', 429, Date.now() - startedAt, requestId);
+    await recordPushApiTelemetry('rate_limited', 429, Date.now() - startedAt, requestId);
     console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/push/send', service: 'push-send', event: 'rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
@@ -512,20 +528,29 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json({ sent: 0, disabledByAdmin: true });
   }
 
-  const dedupKey = `${eventType}:${user.id}:${progressorId || 'self'}:${Boolean(badgeEarned)}`;
-  if (await isDuplicateEventDistributed(dedupKey, client)) {
-    return res.status(200).json({ sent: 0, deduplicated: true });
-  }
-
   const { data: targets, error: targetError } = await client.rpc('get_authorized_push_targets', {
     p_event_type: eventType,
     p_progressor_id: progressorId ?? null,
   });
 
   if (targetError) {
-    await recordPushApiTelemetry(client, 'error', 403, Date.now() - startedAt, requestId, 'target_lookup_denied');
+    await recordPushApiTelemetry('error', 403, Date.now() - startedAt, requestId, 'target_lookup_denied');
     console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/push/send', service: 'push-send', event: 'unauthorized_or_failed_lookup', requestId, userId: user.id, status: 403, durationMs: Date.now() - startedAt }));
     return res.status(403).json({ error: 'Not authorized to send this notification' });
+  }
+
+  const dedupCheck = await isDuplicateEventDistributed(
+    user.id,
+    eventType,
+    progressorId,
+    Boolean(badgeEarned),
+    client
+  );
+  if (dedupCheck.unavailable) {
+    return res.status(503).json({ error: 'Notification deduplication service temporarily unavailable' });
+  }
+  if (dedupCheck.duplicate) {
+    return res.status(200).json({ sent: 0, deduplicated: true });
   }
 
   const rawSubscriptions = Array.isArray(targets) ? targets : [];
@@ -648,7 +673,6 @@ export default async function handler(req: any, res: any) {
   }
 
   await recordPushApiTelemetry(
-    client,
     failed > 0 && sent === 0 ? 'error' : 'success',
     200,
     Date.now() - startedAt,

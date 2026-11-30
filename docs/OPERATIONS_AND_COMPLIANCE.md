@@ -68,7 +68,14 @@ This document defines production-readiness, backup/recovery, privacy governance,
 - **Data Minimization**: Progressors authenticate with practitioner-issued IDs (`@student.soundvoyage.local` internal proxy). Admin activity monitoring omits granular pronunciation/diagnostic details.
 - **Non-Sensitive Notifications & Logs**: Web Push payloads (`/api/push/send`, `/api/admin/notifications`) omit child PII, diagnoses, and scores. Server logs and `security_audit_logs` scrub Bearer tokens, JWTs, passwords, secrets, and email addresses.
 - **Safe Account Deletion**: Enforces `request -> approve -> execute` state transitions with confirmation ID matching, practitioner assignment checks, Supabase Auth user deletion (`service_role`), dependent cleanup (`push_subscriptions`, `game_sessions`, `progressor_ids`, unlinked parent refs), and audit log preservation.
-- **Browser Storage Footprint**: `sessionStorage` caches only temporary gameplay identifiers and level arrays (cleared on logout/expiry via `clearVoyageSessionStorage()`), while `localStorage` stores non-sensitive UI preferences (`voyage_push_disabled`, `viewedBadgesCount`, read assignment keys). No tokens/passwords/notes are stored manually in custom keys.
+- **Browser Storage & TTS Cache Isolation**: `sessionStorage` caches only temporary gameplay identifiers and level arrays (cleared on logout/expiry via `clearVoyageSessionStorage()`), while `localStorage` stores non-sensitive UI preferences (`voyage_push_disabled`, `viewedBadgesCount`, read assignment keys). `/api/tts` returns `Cache-Control: private, no-store` and `clearVoyageSessionStorage()` clears the in-memory TTS audio blob cache (`clearTTSAudioCache()`) on sign-out so generated audio is never shared across sessions on clinic devices.
+
+### Manual Admin MFA Verification SQL (Run in Supabase SQL Editor)
+```sql
+SELECT email, role, is_active, mfa_enforced, updated_at
+FROM public.admins
+WHERE lower(email) = 'sushanthsapare@gmail.com';
+```
 
 ### Third-Party Data Flows
 - **Google Gemini API (`/api/gemini`)**: Receives sanitized curriculum/word-generation prompts (no child name, age, or clinical identifiers).
