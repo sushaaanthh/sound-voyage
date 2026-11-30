@@ -312,4 +312,99 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     if (origRedisTok !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = origRedisTok;
     if (origStrict !== undefined) process.env.ENFORCE_SHARED_RATE_LIMIT = origStrict;
   });
+
+  await t.test('TTS validates Azure audio responses, trims env config, and rejects empty/invalid upstream audio', async () => {
+    const origFetch = globalThis.fetch;
+    const origRegion = process.env.AZURE_SPEECH_REGION;
+    const origKey = process.env.AZURE_SPEECH_KEY;
+    const origDbUrl = process.env.VITE_DB_URL;
+    const origDbKey = process.env.VITE_DB_ANON_KEY;
+    const origStrict = process.env.ENFORCE_SHARED_RATE_LIMIT;
+
+    delete process.env.ENFORCE_SHARED_RATE_LIMIT;
+    process.env.AZURE_SPEECH_REGION = ' centralindia \n';
+    process.env.AZURE_SPEECH_KEY = ' test-azure-key ';
+    process.env.VITE_DB_URL = 'https://mock.supabase.co';
+    process.env.VITE_DB_ANON_KEY = 'mock-anon';
+
+    let azureStatus = 200;
+    let azureBody = Uint8Array.from([0x49, 0x44, 0x33, 0x03]);
+    let azureContentType = 'audio/mpeg';
+
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: 'user-tts-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/rest/v1/rpc/')) {
+        return new Response(JSON.stringify({ allowed: true, count: 1, retry_after_sec: 60 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('.tts.speech.microsoft.com/')) {
+        if (azureStatus !== 200) {
+          return new Response('Unauthorized', { status: azureStatus });
+        }
+        return new Response(azureBody, {
+          status: 200,
+          headers: { 'Content-Type': azureContentType },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    t.after(() => {
+      globalThis.fetch = origFetch;
+      if (origRegion !== undefined) process.env.AZURE_SPEECH_REGION = origRegion;
+      else delete process.env.AZURE_SPEECH_REGION;
+      if (origKey !== undefined) process.env.AZURE_SPEECH_KEY = origKey;
+      else delete process.env.AZURE_SPEECH_KEY;
+      if (origDbUrl !== undefined) process.env.VITE_DB_URL = origDbUrl;
+      else delete process.env.VITE_DB_URL;
+      if (origDbKey !== undefined) process.env.VITE_DB_ANON_KEY = origDbKey;
+      else delete process.env.VITE_DB_ANON_KEY;
+      if (origStrict !== undefined) process.env.ENFORCE_SHARED_RATE_LIMIT = origStrict;
+    });
+
+    const reqBase = {
+      method: 'POST',
+      headers: {
+        origin: 'https://sound-voyage-app.vercel.app',
+        authorization: 'Bearer a.b.c',
+        'content-type': 'application/json',
+        'x-real-ip': '203.0.113.88',
+      },
+      body: { text: 'doll', isPhoneme: false, contentType: 'word' },
+    };
+
+    // 1. Valid non-empty audio/mpeg succeeds with 200
+    const resOk = createMockRes();
+    await ttsHandler(reqBase, resOk);
+    assert.equal(resOk.statusCode, 200);
+    assert.ok(Buffer.isBuffer(resOk.body) && resOk.body.length > 0);
+
+    // 2. Empty 0-byte 200 response from Azure is rejected as 502
+    azureBody = new Uint8Array(0);
+    const resEmpty = createMockRes();
+    await ttsHandler(reqBase, resEmpty);
+    assert.equal(resEmpty.statusCode, 502);
+
+    // 3. Invalid upstream Content-Type is rejected as 502
+    azureBody = Uint8Array.from([1, 2, 3]);
+    azureContentType = 'text/plain';
+    const resBadType = createMockRes();
+    await ttsHandler(reqBase, resBadType);
+    assert.equal(resBadType.statusCode, 502);
+
+    // 4. Invalid Azure credentials (401 from Azure) returns 502
+    azureStatus = 401;
+    azureContentType = 'audio/mpeg';
+    const resAuthErr = createMockRes();
+    await ttsHandler(reqBase, resAuthErr);
+    assert.equal(resAuthErr.statusCode, 502);
+  });
 });

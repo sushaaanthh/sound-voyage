@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchTTSAudio, clearTTSAudioCache } from '@/lib/ttsClient';
+import { fetchTTSAudio, playTTSAudio, clearTTSAudioCache } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { supabase } from '@/lib/supabase';
 
@@ -60,6 +60,112 @@ test('ttsClient deduplicates concurrent requests, caches blobs, and respects 4xx
   const u4 = await fetchTTSAudio('banana', false, 'word');
   assert.equal(u4, null);
   assert.equal(ttsFetchCount, 2);
+
+  // Empty 0-byte audio/mpeg blob is rejected and not cached
+  clearTTSAudioCache();
+  globalThis.fetch = (async () => {
+    return new Response(new Blob([], { type: 'audio/mpeg' }), {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  }) as typeof fetch;
+  const uEmpty = await fetchTTSAudio('empty', false, 'word');
+  assert.equal(uEmpty, null);
+});
+
+test('playTTSAudio awaits completion, handles repeated playback, and falls back to speechSynthesis on failure', async (t) => {
+  clearTTSAudioCache();
+  const origWindow = (globalThis as any).window;
+  const origAudio = (globalThis as any).Audio;
+  const origUtterance = (globalThis as any).SpeechSynthesisUtterance;
+  const origFetch = globalThis.fetch;
+  const origGetSession = supabase.auth.getSession;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+
+  const spokenFallbackTexts: string[] = [];
+  let audioPlayCalls = 0;
+  let shouldRejectPlay = false;
+
+  supabase.auth.getSession = (async () => ({
+    data: { session: { access_token: 'mock-jwt' } as any },
+    error: null,
+  })) as any;
+
+  URL.createObjectURL = () => 'blob:mock-audio';
+  URL.revokeObjectURL = () => {};
+
+  (globalThis as any).SpeechSynthesisUtterance = class MockUtterance {
+    text: string;
+    lang = '';
+    rate = 1;
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(text: string) {
+      this.text = text;
+    }
+  };
+
+  (globalThis as any).window = {
+    speechSynthesis: {
+      cancel: () => {},
+      speak: (u: any) => {
+        spokenFallbackTexts.push(u.text);
+        setTimeout(() => u.onend?.(), 5);
+      },
+    },
+  };
+
+  (globalThis as any).Audio = class MockAudio {
+    volume = 1;
+    preload = 'auto';
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    play() {
+      audioPlayCalls += 1;
+      if (shouldRejectPlay) {
+        return Promise.reject(new Error('NotAllowedError'));
+      }
+      setTimeout(() => this.onended?.(), 5);
+      return Promise.resolve();
+    }
+  };
+
+  globalThis.fetch = (async () =>
+    new Response(new Blob([Uint8Array.from([1, 2, 3, 4])], { type: 'audio/mpeg' }), {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    })) as typeof fetch;
+
+  t.after(() => {
+    (globalThis as any).window = origWindow;
+    (globalThis as any).Audio = origAudio;
+    (globalThis as any).SpeechSynthesisUtterance = origUtterance;
+    globalThis.fetch = origFetch;
+    supabase.auth.getSession = origGetSession;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+    clearTTSAudioCache();
+  });
+
+  // 1. Successful playback & repeated playback
+  await playTTSAudio('doll', false, 'word');
+  await playTTSAudio('doll', false, 'word');
+  assert.equal(audioPlayCalls, 2);
+  assert.equal(spokenFallbackTexts.length, 0);
+
+  // 2. Playback rejection triggers browser speechSynthesis fallback
+  shouldRejectPlay = true;
+  await playTTSAudio('Where do you hear the <sub alias="shh">sh</sub> sound?', false, 'question');
+  assert.deepEqual(spokenFallbackTexts, ['Where do you hear the shh sound?']);
+
+  // 3. Network failure triggers browser speechSynthesis fallback
+  clearTTSAudioCache();
+  globalThis.fetch = (async () => {
+    throw new Error('NetworkError');
+  }) as typeof fetch;
+  await playTTSAudio('cat', false, 'word');
+  assert.deepEqual(spokenFallbackTexts, ['Where do you hear the shh sound?', 'cat']);
 });
 
 test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/synk dual-key progression', async (t) => {

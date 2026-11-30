@@ -151,7 +151,9 @@ export default function SoundPop({}: SoundPopProps) {
       cachedAudio.currentTime = 0;
       cachedAudio.onended = () => setIsPlaying(false);
       cachedAudio.onerror = () => setIsPlaying(false);
-      cachedAudio.play();
+      Promise.resolve(cachedAudio.play()).catch(() => {
+        playAzureAudio(sound, false, contentType).finally(() => setIsPlaying(false));
+      });
     } else {
       setIsPlaying(true);
       playAzureAudio(sound, false, contentType).finally(() => setIsPlaying(false));

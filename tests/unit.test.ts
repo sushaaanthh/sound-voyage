@@ -5,6 +5,7 @@ import {
   validatePasswordStrength,
   isValidEmail,
   isValidGameId,
+  getMaxLevelForGame,
   isLevelUnlockedForProgressor,
   generateSecureProgressorId,
   isSafeAvatarUrl,
@@ -60,7 +61,20 @@ test('isLevelUnlockedForProgressor enforces Level 1/2 progression and Level 3+ p
   assert.equal(isLevelUnlockedForProgressor('sound-sync', 3, [], ['sound-synk-3']), true);
   assert.equal(isLevelUnlockedForProgressor('sound-synk', 2, ['sound-sync-1'], []), true);
   assert.equal(isLevelUnlockedForProgressor('sound-pop', 0, [], []), false);
+  assert.equal(isLevelUnlockedForProgressor('sound-pop', 11, [], ['sound-pop-11']), false);
   assert.equal(isLevelUnlockedForProgressor('sound-pop', 21, [], ['sound-pop-21']), false);
+
+  // Completed Level 3+ remains replayable, while unrelated games stay locked independently
+  assert.equal(isLevelUnlockedForProgressor('position-pilot', 4, ['position-pilot-4'], []), true);
+  assert.equal(isLevelUnlockedForProgressor('sound-trail', 2, ['sound-pop-1'], []), false);
+  assert.equal(isLevelUnlockedForProgressor('sound-sorter', 3, [], ['position-pilot-3']), false);
+  assert.equal(isLevelUnlockedForProgressor('unknown-game', 1, [], []), false);
+  for (const g of ['sound-pop', 'position-pilot', 'sound-trail', 'sound-synk', 'sound-sorter']) {
+    assert.equal(getMaxLevelForGame(g), 10);
+    assert.equal(isLevelUnlockedForProgressor(g, 1, [], []), true);
+    assert.equal(isLevelUnlockedForProgressor(g, 2, [], []), false);
+    assert.equal(isLevelUnlockedForProgressor(g, 10, [], []), false);
+  }
 });
 
 test('isValidGameId accepts known games and rejects unknown IDs', () => {

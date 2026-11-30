@@ -494,8 +494,8 @@ export default async function handler(req: any, res: any) {
   }
 
   const { text: rawText, isPhoneme, contentType } = req.body;
-  const region = process.env.AZURE_SPEECH_REGION;
-  const key = process.env.AZURE_SPEECH_KEY;
+  const region = process.env.AZURE_SPEECH_REGION?.trim();
+  const key = process.env.AZURE_SPEECH_KEY?.trim();
 
   if (typeof rawText !== 'string') {
     return res.status(400).json({ error: 'Missing or invalid text in request body' });
@@ -552,8 +552,23 @@ export default async function handler(req: any, res: any) {
       return res.status(502).json({ error: 'Audio generation failed' });
     }
 
+    const upstreamType = response.headers?.get('content-type') || '';
+    if (upstreamType && !upstreamType.toLowerCase().includes('audio/') && !upstreamType.toLowerCase().includes('application/octet-stream')) {
+      const durationMs = Date.now() - startedAt;
+      await recordTtsTelemetry(token, 'error', 502, durationMs, requestId, 'invalid_upstream_content_type');
+      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_invalid_type', requestId, userId: authResult.userId, status: 502, upstreamType, durationMs }));
+      return res.status(502).json({ error: 'Audio generation failed: invalid upstream audio format' });
+    }
+
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+    if (buffer.length === 0) {
+      const durationMs = Date.now() - startedAt;
+      await recordTtsTelemetry(token, 'error', 502, durationMs, requestId, 'empty_upstream_audio');
+      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_empty_audio', requestId, userId: authResult.userId, status: 502, durationMs }));
+      return res.status(502).json({ error: 'Audio generation failed: empty audio response' });
+    }
+
     const durationMs = Date.now() - startedAt;
 
     res.setHeader('Content-Type', 'audio/mpeg');

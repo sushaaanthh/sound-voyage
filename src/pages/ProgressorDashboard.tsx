@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
 import { LogOut, Lock, Target, Map as MapIcon, Route, Shuffle, PackageSearch, LucideIcon, Bell, User, Award } from 'lucide-react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
+import { isLevelUnlockedForProgressor } from '@/lib/security';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
 import { clearVoyageSessionStorage, isSafeAvatarUrl, isValidGameId } from '@/lib/security';
@@ -332,17 +333,7 @@ export default function ProgressorDashboard() {
   }, [safeAssignedLevels, progressorId]);
 
   const isLevelUnlocked = (gameId: string, levelNum: number) => {
-    const currentLevelKey = `${gameId}-${levelNum}`;
-    const previousLevelKey = `${gameId}-${levelNum - 1}`;
-
-    if (levelNum === 1) return true;
-
-    if (levelNum === 2) {
-      return safeCompletedLevels.includes(previousLevelKey);
-    }
-
-    // Strict Practitioner Gate for Level 3+
-    return safeAssignedLevels.includes(currentLevelKey);
+    return isLevelUnlockedForProgressor(gameId, levelNum, safeCompletedLevels, safeAssignedLevels);
   };
 
   const handleLevelClick = (gameId: string, level: number) => {

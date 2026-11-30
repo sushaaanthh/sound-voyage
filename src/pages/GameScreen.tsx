@@ -11,7 +11,7 @@ import SoundSync from '@/components/features/games/SoundSync';
 import SoundSorter from '@/components/features/games/SoundSorter';
 import gameData from '@/data/gameData.json';
 import { supabase } from '@/lib/supabase';
-import { isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import { getMaxLevelForGame, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 import { toast } from 'sonner';
 
 interface Card {
@@ -33,12 +33,23 @@ export default function GameScreen() {
   const [timeElapsed, setTimeElapsed] = useState(0);
   const [showFeedback, setShowFeedback] = useState<{ show: boolean; correct: boolean } | null>(null);
   const [showQuitModal, setShowQuitModal] = useState(false);
+  const [accessStatus, setAccessStatus] = useState<'checking' | 'allowed' | 'denied'>('checking');
 
   // Server-backed level unlock & parameter guard (prevents URL-based bypass of practitioner gating)
   useEffect(() => {
     let active = true;
+    setAccessStatus('checking');
+
     const levelNum = Number(level);
-    if (!gameId || !isValidGameId(gameId) || !Number.isInteger(levelNum) || levelNum < 1 || levelNum > 20) {
+    if (!gameId || !isValidGameId(gameId)) {
+      setAccessStatus('denied');
+      navigate('/', { replace: true });
+      return;
+    }
+
+    const maxLevel = getMaxLevelForGame(gameId);
+    if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > maxLevel) {
+      setAccessStatus('denied');
       navigate('/', { replace: true });
       return;
     }
@@ -50,21 +61,39 @@ export default function GameScreen() {
 
     async function verifyLevelAccess() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!active || !user) return;
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (!active) return;
 
-        const { data: profile } = await supabase
+        if (authError || !user) {
+          // Unauthenticated / demo visitors may only access Level 1
+          if (isLevelUnlockedForProgressor(gameId!, levelNum, [], [])) {
+            setAccessStatus('allowed');
+          } else {
+            setAccessStatus('denied');
+            toast.error('Please sign in and complete earlier levels to unlock this level.');
+            navigate('/', { replace: true });
+          }
+          return;
+        }
+
+        const { data: profile, error: profileError } = await supabase
           .from('progressors')
           .select('id, completed_levels, assigned_levels')
           .eq('auth_user_id', user.id)
           .maybeSingle();
 
-        if (!active || !profile) return;
+        if (!active) return;
+        if (profileError || !profile) {
+          setAccessStatus('denied');
+          navigate('/', { replace: true });
+          return;
+        }
 
         const { data: platformConfig } = await supabase.rpc('get_public_platform_config');
         if (!active) return;
 
         if (platformConfig?.maintenance_mode) {
+          setAccessStatus('denied');
           toast.error(platformConfig.maintenance_message || 'Platform is temporarily in maintenance mode.');
           navigate(`/progressor/${profile.id}`, { replace: true });
           return;
@@ -79,6 +108,7 @@ export default function GameScreen() {
             (gameId === 'sound-sync' && normalizedEnabled.includes('sound-synk')) ||
             (gameId === 'sound-synk' && normalizedEnabled.includes('sound-sync'));
           if (!isGameEnabled) {
+            setAccessStatus('denied');
             toast.error('This activity is currently unavailable.');
             navigate(`/progressor/${profile.id}`, { replace: true });
             return;
@@ -89,13 +119,22 @@ export default function GameScreen() {
         const assigned = Array.isArray(profile.assigned_levels) ? profile.assigned_levels.map(String) : [];
 
         if (!isLevelUnlockedForProgressor(gameId!, levelNum, completed, assigned)) {
+          setAccessStatus('denied');
           if (levelNum >= 3) {
             toast.error("A practitioner hasn't assigned you this level yet.");
+          } else {
+            toast.error('Complete Level 1 to unlock Level 2.');
           }
           navigate(`/progressor/${profile.id}`, { replace: true });
+          return;
         }
+
+        setAccessStatus('allowed');
       } catch (err) {
         console.error('Level access verification failed:', err);
+        if (!active) return;
+        setAccessStatus('denied');
+        navigate('/', { replace: true });
       }
     }
 
@@ -105,6 +144,14 @@ export default function GameScreen() {
       active = false;
     };
   }, [gameId, level, navigate]);
+
+  if (accessStatus !== 'allowed') {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center bg-background">
+        <div className="w-10 h-10 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
+      </div>
+    );
+  }
 
   // Dynamic Routing & Load for Sound Pop clinical module
   const gameLevels = (gameData as any)[gameId || ''];

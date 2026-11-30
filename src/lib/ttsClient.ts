@@ -162,6 +162,9 @@ async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?
   if (!blob.type.startsWith('audio/')) {
     throw new Error('Serverless TTS returned non-audio response');
   }
+  if (blob.size === 0) {
+    throw new Error('Serverless TTS returned empty audio response');
+  }
 
   return blob;
 }
@@ -193,14 +196,61 @@ async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: str
   if (!blob.type.startsWith('audio/')) {
     throw new Error('TTS proxy returned non-audio response');
   }
+  if (blob.size === 0) {
+    throw new Error('TTS proxy returned empty audio response');
+  }
   return blob;
+}
+
+function stripSSMLForFallback(text: string): string {
+  return text
+    .replace(/<sub\s+alias="([^"]+)"[^>]*>[^<]*<\/sub>/gi, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function speakWithBrowserFallback(text: string): Promise<boolean> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return false;
+  }
+  const cleanText = stripSSMLForFallback(text);
+  if (!cleanText) return false;
+
+  return new Promise<boolean>((resolve) => {
+    try {
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = 'en-IN';
+      utterance.rate = 0.85;
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (!settled) {
+          settled = true;
+          resolve(ok);
+        }
+      };
+      utterance.onend = () => finish(true);
+      utterance.onerror = () => finish(false);
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+      // Safety timeout so callers never hang if speechSynthesis events fail to fire
+      setTimeout(() => finish(true), 6000);
+    } catch (err) {
+      console.warn('[TTS] Browser speechSynthesis fallback failed:', err);
+      resolve(false);
+    }
+  });
 }
 
 export async function playTTSAudio(text: string, isPhoneme: boolean = false, contentType?: string): Promise<void> {
   if (typeof window === 'undefined' || !text) return;
 
   const url = await fetchTTSAudio(text, isPhoneme, contentType);
-  if (!url) return;
+  if (!url) {
+    console.warn('[TTS] Falling back to browser speech synthesis after TTS fetch failure');
+    await speakWithBrowserFallback(text);
+    return;
+  }
 
   const audio = new Audio(url);
   audio.volume = 1.0;
@@ -209,11 +259,26 @@ export async function playTTSAudio(text: string, isPhoneme: boolean = false, con
   const instanceId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   retainAudioInstance(instanceId, audio, url);
 
-  try {
-    await audio.play();
-  } catch (err) {
-    console.error('Playback blocked or failed in production:', err);
-    URL.revokeObjectURL(url);
-    activeAudioInstances.delete(instanceId);
-  }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      activeAudioInstances.delete(instanceId);
+      resolve();
+    };
+
+    audio.onended = cleanup;
+    audio.onerror = () => {
+      console.error('[TTS] Audio element failed to decode or play');
+      cleanup();
+    };
+
+    Promise.resolve(audio.play()).catch(async (err) => {
+      console.error('[TTS] Audio playback rejected:', err);
+      cleanup();
+      await speakWithBrowserFallback(text);
+    });
+  });
 }

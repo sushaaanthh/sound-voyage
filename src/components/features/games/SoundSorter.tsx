@@ -358,11 +358,13 @@ export default function SoundSorter() {
 
   // Speak text using pre-fetched audio or fallback
   const speak = (sound: string, contentType: AudioContentType = 'word') => {
-    if (audioCache[sound]) {
-      audioCache[sound].currentTime = 0; // Reset to start
-      audioCache[sound].play();
+    const cached = audioCache[sound];
+    if (cached) {
+      cached.currentTime = 0; // Reset to start
+      Promise.resolve(cached.play()).catch(() => {
+        playAzureAudio(sound, false, contentType);
+      });
     } else {
-      console.warn("Audio not pre-fetched yet!");
       playAzureAudio(sound, false, contentType);
     }
   };
@@ -437,35 +439,41 @@ export default function SoundSorter() {
 
   // Pre-fetch audio for active question and available sounds
   useEffect(() => {
+    let active = true;
+    const createdUrls: string[] = [];
+
     const fetchAudio = async () => {
       const currentQ = questions[currentIndex];
       if (!currentQ) return;
 
-      const newCache = { ...audioCache };
+      const newEntries: Record<string, HTMLAudioElement> = {};
       const soundsToFetch = [...availableSounds.map(s => s.text), currentQ.word];
 
       for (const sound of soundsToFetch) {
-        if (!newCache[sound]) {
+        if (!audioCache[sound] && !newEntries[sound]) {
           const url = await fetchTTSAudio(sound);
           if (url) {
-            newCache[sound] = new Audio(url);
+            if (!active) {
+              URL.revokeObjectURL(url);
+              continue;
+            }
+            createdUrls.push(url);
+            newEntries[sound] = new Audio(url);
           }
         }
       }
-      setAudioCache(newCache);
+      if (active && Object.keys(newEntries).length > 0) {
+        setAudioCache(prev => ({ ...prev, ...newEntries }));
+      }
     };
 
     if (questions.length > 0 && availableSounds.length > 0) {
       fetchAudio();
     }
 
-    // Cleanup function to revoke object URLs and avoid memory leaks
     return () => {
-      Object.values(audioCache).forEach(audio => {
-        if (audio.src && audio.src.startsWith('blob:')) {
-          URL.revokeObjectURL(audio.src);
-        }
-      });
+      active = false;
+      createdUrls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [currentIndex, availableSounds]);
 

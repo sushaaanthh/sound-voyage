@@ -48,6 +48,20 @@ export function isValidEmail(email: string): boolean {
   return trimmed.length > 0 && trimmed.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 }
 
+const GAME_MAX_LEVELS: Record<string, number> = {
+  'sound-pop': 10,
+  'phoneme-pop': 10,
+  'position-pilot': 10,
+  'sound-trail': 10,
+  'sound-synk': 10,
+  'sound-sync': 10,
+  'sound-sorter': 10,
+};
+
+export function getMaxLevelForGame(gameId: string): number {
+  return GAME_MAX_LEVELS[gameId] ?? 10;
+}
+
 export function isValidGameId(gameId: string): boolean {
   return (ALLOWED_GAME_IDS as readonly string[]).includes(gameId);
 }
@@ -72,7 +86,11 @@ export function isLevelUnlockedForProgressor(
   completedLevels: string[],
   assignedLevels: string[]
 ): boolean {
-  if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > 20) {
+  if (!isValidGameId(gameId)) {
+    return false;
+  }
+  const maxLevel = getMaxLevelForGame(gameId);
+  if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > maxLevel) {
     return false;
   }
   if (levelNum === 1) return true;
@@ -89,12 +107,17 @@ export function isLevelUnlockedForProgressor(
     return keys;
   };
 
+  const currentKeys = getKeysForLevel(levelNum);
+  // Completed levels remain replayable
+  if (currentKeys.some((k) => safeCompleted.includes(k))) {
+    return true;
+  }
+
   if (levelNum === 2) {
     const prevKeys = getKeysForLevel(1);
     return prevKeys.some((k) => safeCompleted.includes(k));
   }
 
-  const currentKeys = getKeysForLevel(levelNum);
   return currentKeys.some((k) => safeAssigned.includes(k));
 }
 
