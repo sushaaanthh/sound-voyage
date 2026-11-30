@@ -15,7 +15,6 @@ import {
   soundSorterLevelData,
   formatSoundSorterPartForTTS,
   type SorterWord,
-  type SorterLevel,
 } from '@/data/soundSorterData';
 
 // Global list of IPA phonemes and syllables derived from the audited dataset for distractor selection
