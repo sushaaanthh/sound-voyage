@@ -9,6 +9,7 @@ import { soundSyncData } from '@/data/soundSyncData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
+import { toast } from 'sonner';
 
 const playCorrectBell = () => {
   const audio = new Audio('/sounds/correct-bell.mp3');
@@ -134,9 +135,13 @@ export default function SoundSync() {
     return copy;
   };
 
-  // Speaks text
+  // Speaks text via Azure TTS (no browser Web Speech fallback)
   const speakText = (text: string, contentType: AudioContentType = 'word'): Promise<void> => {
-    return playAzureAudio(text, false, contentType);
+    const textToSpeak = contentType === 'word' ? text.trim().toLowerCase() : text;
+    return playAzureAudio(textToSpeak, false, contentType, { disableBrowserFallback: true }).catch((err) => {
+      console.error('[SoundSync] Azure audio playback failed:', err);
+      toast.error('Audio playback failed. Please try again.');
+    });
   };
 
   // Initialize the game grid

@@ -1,6 +1,9 @@
 const PROXY_URL = import.meta.env.VITE_TTS_PROXY_URL;
+const AZURE_VOICE_ID = 'en-IN-NeerjaNeural';
+const AZURE_LOCALE = 'en-IN';
 const MAX_AUDIO_CACHE_ENTRIES = 150;
 const CLIENT_TTS_TIMEOUT_MS = 12000;
+const TRANSIENT_RETRY_DELAY_MS = 250;
 
 const activeAudioInstances = new Map<string, HTMLAudioElement>();
 const audioBlobCache = new Map<string, Blob>();
@@ -65,7 +68,7 @@ export function validateTTSEnv(): { mode: TTSMode } {
 export async function fetchTTSAudio(text: string, isPhoneme: boolean = false, contentType?: string): Promise<string | null> {
   if (!text?.trim()) return null;
 
-  const cacheKey = `${Boolean(isPhoneme)}|${contentType || ''}|${text.trim()}`;
+  const cacheKey = `${AZURE_VOICE_ID}|${AZURE_LOCALE}|${Boolean(isPhoneme)}|${contentType || ''}|${text.trim()}`;
   const cachedBlob = audioBlobCache.get(cacheKey);
   if (cachedBlob) {
     // Refresh LRU order
@@ -88,7 +91,7 @@ export async function fetchTTSAudio(text: string, isPhoneme: boolean = false, co
     const errors: string[] = [];
 
     try {
-      const serverlessBlob = await fetchViaServerless(text, isPhoneme, contentType);
+      const serverlessBlob = await fetchViaServerlessWithRetry(text, isPhoneme, contentType);
       setCachedBlob(cacheKey, serverlessBlob);
       return serverlessBlob;
     } catch (error) {
@@ -129,6 +132,18 @@ export async function fetchTTSAudio(text: string, isPhoneme: boolean = false, co
     return null;
   } finally {
     inFlightAudioRequests.delete(cacheKey);
+  }
+}
+
+async function fetchViaServerlessWithRetry(text: string, isPhoneme: boolean, contentType?: string): Promise<Blob> {
+  try {
+    return await fetchViaServerless(text, isPhoneme, contentType);
+  } catch (error) {
+    if (error instanceof NonRetryableTTSError) {
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS));
+    return fetchViaServerless(text, isPhoneme, contentType);
   }
 }
 
@@ -202,66 +217,44 @@ async function fetchViaProxy(text: string, isPhoneme: boolean, contentType?: str
   return blob;
 }
 
-function stripSSMLForFallback(text: string): string {
-  return text
-    .replace(/<sub\s+alias="([^"]+)"[^>]*>[^<]*<\/sub>/gi, '$1')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-async function speakWithBrowserFallback(text: string): Promise<boolean> {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return false;
-  }
-  const cleanText = stripSSMLForFallback(text);
-  if (!cleanText) return false;
-
-  return new Promise<boolean>((resolve) => {
-    try {
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      utterance.lang = 'en-IN';
-      utterance.rate = 0.85;
-      let settled = false;
-      const finish = (ok: boolean) => {
-        if (!settled) {
-          settled = true;
-          resolve(ok);
-        }
-      };
-      utterance.onend = () => finish(true);
-      utterance.onerror = () => finish(false);
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
-      // Safety timeout so callers never hang if speechSynthesis events fail to fire
-      setTimeout(() => finish(true), 6000);
-    } catch (err) {
-      console.warn('[TTS] Browser speechSynthesis fallback failed:', err);
-      resolve(false);
-    }
-  });
-}
-
 export interface PlayTTSOptions {
   disableBrowserFallback?: boolean;
 }
 
+/**
+ * Preloads TTS audio into the in-memory blob cache without retaining leaked object URLs.
+ */
+export async function preloadTTSAudio(
+  texts: string[],
+  isPhoneme: boolean = false,
+  contentType?: string
+): Promise<void> {
+  const unique = Array.from(new Set(texts.map((t) => t?.trim()).filter((t): t is string => Boolean(t))));
+  await Promise.all(
+    unique.map(async (item) => {
+      const url = await fetchTTSAudio(item, isPhoneme, contentType);
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    })
+  );
+}
+
+/**
+ * Plays Azure TTS audio and awaits completion.
+ * Never falls back silently to browser Web Speech synthesis.
+ */
 export async function playTTSAudio(
   text: string,
   isPhoneme: boolean = false,
   contentType?: string,
-  options?: PlayTTSOptions
+  _options?: PlayTTSOptions
 ): Promise<void> {
   if (typeof window === 'undefined' || !text) return;
 
   const url = await fetchTTSAudio(text, isPhoneme, contentType);
   if (!url) {
-    if (options?.disableBrowserFallback) {
-      throw new Error('Azure TTS audio generation failed');
-    }
-    console.warn('[TTS] Falling back to browser speech synthesis after TTS fetch failure');
-    await speakWithBrowserFallback(text);
-    return;
+    throw new Error('Azure TTS audio generation failed');
   }
 
   const audio = new Audio(url);
@@ -287,23 +280,14 @@ export async function playTTSAudio(
     audio.onerror = () => {
       console.error('[TTS] Audio element failed to decode or play');
       if (cleanup()) {
-        if (options?.disableBrowserFallback) {
-          reject(new Error('Azure audio playback failed'));
-        } else {
-          resolve();
-        }
+        reject(new Error('Azure audio playback failed'));
       }
     };
 
-    Promise.resolve(audio.play()).catch(async (err) => {
+    Promise.resolve(audio.play()).catch((err) => {
       console.error('[TTS] Audio playback rejected:', err);
       if (!cleanup()) return;
-      if (options?.disableBrowserFallback) {
-        reject(err instanceof Error ? err : new Error('Azure audio playback rejected'));
-        return;
-      }
-      await speakWithBrowserFallback(text);
-      resolve();
+      reject(err instanceof Error ? err : new Error('Azure audio playback rejected'));
     });
   });
 }

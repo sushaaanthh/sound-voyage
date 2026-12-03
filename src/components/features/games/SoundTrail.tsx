@@ -9,6 +9,7 @@ import { useGameSession } from '@/context/GameSessionContext';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { soundTrailData, SoundTrailLevel, SoundTrailChain } from '@/data/soundTrailData';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
+import { toast } from 'sonner';
 
 const playCorrectBell = () => {
   const audio = new Audio('/sounds/correct-bell.mp3');
@@ -139,10 +140,13 @@ export default function SoundTrail() {
     return () => clearInterval(timer);
   }, []);
 
-  // TTS Speech Synthesis Engine (Single play, slowed rate)
+  // TTS Speech Synthesis Engine (Single play, slowed rate, strict Azure TTS)
   const speakWord = (word: string, contentType: AudioContentType = 'word'): Promise<void> => {
     const textToSpeak = contentType === 'word' ? word.trim().toLowerCase() : word;
-    return playAzureAudio(textToSpeak, false, contentType);
+    return playAzureAudio(textToSpeak, false, contentType, { disableBrowserFallback: true }).catch((err) => {
+      console.error('[SoundTrail] Azure audio playback failed:', err);
+      toast.error('Audio playback failed. Please try again.');
+    });
   };
 
   // Single-play node audio click handler

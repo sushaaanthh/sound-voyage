@@ -457,3 +457,17 @@ test('Sound Sorter dataset preserves all 10 levels, 194 words, accurate IPA phon
   const vocab = soundSorterLevelData[9].words.find((w) => w.word === 'vocabulary');
   assert.deepEqual(vocab?.parts, ['vo', 'cab', 'u', 'lar', 'y']);
 });
+
+test('Sound Sync dataset preserves all 10 levels, identical/vowel/homophone progression, and pair pools', () => {
+  assert.equal(soundSyncData.length, 10);
+  assert.deepEqual(
+    soundSyncData.map((l) => l.mode),
+    ['identical', 'identical', 'identical', 'vowel', 'vowel', 'vowel', 'homophone', 'homophone', 'homophone', 'homophone']
+  );
+  for (const lvl of soundSyncData) {
+    assert.ok(lvl.wordPool.length >= lvl.pairCount, `Level ${lvl.level} pool smaller than pairCount`);
+    for (const pair of lvl.wordPool) {
+      assert.ok(pair.word1.trim().length > 0 && pair.word2.trim().length > 0);
+    }
+  }
+});

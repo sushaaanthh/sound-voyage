@@ -338,6 +338,8 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     let azureStatus = 200;
     let azureBody = Uint8Array.from([0x49, 0x44, 0x33, 0x03]);
     let azureContentType = 'audio/mpeg';
+    let dailyEnforceTest = false;
+    let dailyRpcCalls = 0;
 
     globalThis.fetch = (async (input: any) => {
       const url = typeof input === 'string' ? input : input?.url || '';
@@ -348,6 +350,14 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
         });
       }
       if (url.includes('/rest/v1/rpc/')) {
+        if (dailyEnforceTest) {
+          dailyRpcCalls += 1;
+          const allowed = dailyRpcCalls <= 2; // 1st request: minute-window + daily; 2nd request: blocked
+          return new Response(JSON.stringify({ allowed, count: dailyRpcCalls, retry_after_sec: 86400 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         return new Response(JSON.stringify({ allowed: true, count: 1, retry_after_sec: 60 }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -414,5 +424,25 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     const resAuthErr = createMockRes();
     await ttsHandler(reqBase, resAuthErr);
     assert.equal(resAuthErr.statusCode, 502);
+
+    // 5. Configurable daily rate limit enforcement returns 429 with Retry-After and daily headers
+    const origDaily = process.env.TTS_DAILY_LIMIT_MAX_REQUESTS;
+    process.env.TTS_DAILY_LIMIT_MAX_REQUESTS = '1';
+    dailyEnforceTest = true;
+    dailyRpcCalls = 0;
+    const { default: ttsDailyHandler } = await import(`../api/tts.ts?daily=${Date.now()}`);
+    azureStatus = 200;
+    const resFirst = createMockRes();
+    await ttsDailyHandler(reqBase, resFirst);
+    assert.equal(resFirst.statusCode, 200);
+    assert.equal(resFirst.headers['x-ratelimit-daily-limit'], '1');
+
+    const resSecond = createMockRes();
+    await ttsDailyHandler(reqBase, resSecond);
+    assert.equal(resSecond.statusCode, 429);
+    assert.ok(resSecond.headers['retry-after']);
+
+    if (origDaily !== undefined) process.env.TTS_DAILY_LIMIT_MAX_REQUESTS = origDaily;
+    else delete process.env.TTS_DAILY_LIMIT_MAX_REQUESTS;
   });
 });

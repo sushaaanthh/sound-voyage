@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchTTSAudio, playTTSAudio, clearTTSAudioCache } from '@/lib/ttsClient';
+import { fetchTTSAudio, playTTSAudio, preloadTTSAudio, clearTTSAudioCache } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { supabase } from '@/lib/supabase';
 
@@ -154,26 +154,55 @@ test('playTTSAudio awaits completion, handles repeated playback, and falls back 
   assert.equal(audioPlayCalls, 2);
   assert.equal(spokenFallbackTexts.length, 0);
 
-  // 2. Playback rejection triggers browser speechSynthesis fallback
+  // 2. Playback rejection never falls back to speechSynthesis and rejects clearly
   shouldRejectPlay = true;
-  await playTTSAudio('Where do you hear the <sub alias="shh">sh</sub> sound?', false, 'question');
-  assert.deepEqual(spokenFallbackTexts, ['Where do you hear the shh sound?']);
+  await assert.rejects(
+    () => playTTSAudio('Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?', false, 'question'),
+    /NotAllowedError/
+  );
+  assert.equal(spokenFallbackTexts.length, 0);
 
-  // 3. Network failure triggers browser speechSynthesis fallback when allowed
+  // 3. Transient 503 retries once and succeeds; network failure rejects without speechSynthesis
+  shouldRejectPlay = false;
+  clearTTSAudioCache();
+  let attempt = 0;
+  globalThis.fetch = (async () => {
+    attempt += 1;
+    if (attempt === 1) {
+      return new Response('Service Unavailable', { status: 503 });
+    }
+    return new Response(new Blob([Uint8Array.from([1, 2, 3, 4])], { type: 'audio/mpeg' }), {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  }) as typeof fetch;
+  await playTTSAudio('dog', false, 'word');
+  assert.equal(attempt, 2);
+
+  // 4. preloadTTSAudio populates cache so subsequent playTTSAudio makes 0 network calls
+  let preloadCalls = 0;
+  globalThis.fetch = (async () => {
+    preloadCalls += 1;
+    return new Response(new Blob([Uint8Array.from([1, 2, 3, 4])], { type: 'audio/mpeg' }), {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  }) as typeof fetch;
+  await preloadTTSAudio(['sun', 'sun'], false, 'word');
+  assert.equal(preloadCalls, 1);
+  await playTTSAudio('sun', false, 'word');
+  assert.equal(preloadCalls, 1);
+
+  // 5. Network failure rejects cleanly without invoking speechSynthesis
   clearTTSAudioCache();
   globalThis.fetch = (async () => {
     throw new Error('NetworkError');
   }) as typeof fetch;
-  await playTTSAudio('cat', false, 'word');
-  assert.deepEqual(spokenFallbackTexts, ['Where do you hear the shh sound?', 'cat']);
-
-  // 4. disableBrowserFallback (Position Pilot mode) never invokes speechSynthesis and rejects clearly
-  const countBeforeStrict = spokenFallbackTexts.length;
   await assert.rejects(
-    () => playTTSAudio('Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?', false, 'question', { disableBrowserFallback: true }),
+    () => playTTSAudio('cat', false, 'word'),
     /Azure TTS audio generation failed/
   );
-  assert.equal(spokenFallbackTexts.length, countBeforeStrict);
+  assert.equal(spokenFallbackTexts.length, 0);
 });
 
 test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/synk dual-key progression', async (t) => {

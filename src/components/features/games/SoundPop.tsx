@@ -14,6 +14,7 @@ import { getOptionIcon, getOptionIconComponent } from '@/components/features/Opt
 import { playAzureAudio, formatQuestionForTTS, formatSoundPopQuestionText, getPronunciationCue, type AudioContentType } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { useAudioCache } from '@/hooks/useAudioCache';
+import { toast } from 'sonner';
 
 interface SoundPopProps {
   levelData?: any; // kept for compatibility if needed, but we pull dynamically
@@ -152,11 +153,21 @@ export default function SoundPop({}: SoundPopProps) {
       cachedAudio.onended = () => setIsPlaying(false);
       cachedAudio.onerror = () => setIsPlaying(false);
       Promise.resolve(cachedAudio.play()).catch(() => {
-        playAzureAudio(sound, false, contentType).finally(() => setIsPlaying(false));
+        playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
+          .catch((err) => {
+            console.error('[SoundPop] Azure audio playback failed:', err);
+            toast.error('Audio playback failed. Please try again.');
+          })
+          .finally(() => setIsPlaying(false));
       });
     } else {
       setIsPlaying(true);
-      playAzureAudio(sound, false, contentType).finally(() => setIsPlaying(false));
+      playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
+        .catch((err) => {
+          console.error('[SoundPop] Azure audio playback failed:', err);
+          toast.error('Audio playback failed. Please try again.');
+        })
+        .finally(() => setIsPlaying(false));
     }
   };
 

@@ -13,10 +13,19 @@ const APP_ORIGIN = process.env.APP_ORIGIN || '';
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
-const MAX_PROMPT_LENGTH = 2000;
-const RATE_LIMIT_WINDOW_SEC = 60;
-const RATE_LIMIT_MAX_REQUESTS = 30;
-const PREAUTH_IP_MAX_REQUESTS = 60;
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const MAX_PROMPT_LENGTH = parsePositiveIntEnv('GEMINI_MAX_PROMPT_LENGTH', 2000);
+const RATE_LIMIT_WINDOW_SEC = parsePositiveIntEnv('GEMINI_RATE_LIMIT_WINDOW_SEC', 60);
+const RATE_LIMIT_MAX_REQUESTS = parsePositiveIntEnv('GEMINI_RATE_LIMIT_MAX_REQUESTS', 30);
+const PREAUTH_IP_MAX_REQUESTS = parsePositiveIntEnv('GEMINI_PREAUTH_IP_MAX_REQUESTS', 60);
+const DAILY_LIMIT_MAX_REQUESTS = parsePositiveIntEnv('GEMINI_DAILY_LIMIT_MAX_REQUESTS', 300);
+const DAILY_WINDOW_SEC = 86400;
 const AUTH_TIMEOUT_MS = 5000;
 const GEMINI_TIMEOUT_MS = 15000;
 
@@ -24,7 +33,11 @@ const ALLOWED_KEYS = new Set(['prompt']);
 const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
 let cachedMaintenanceState: { checkedAt: number; maintenanceMode: boolean; message: string } | null = null;
 
-function checkMemoryRateLimit(key: string, maxRequests: number): { allowed: boolean; count: number; retryAfterSec: number } {
+function checkMemoryRateLimit(
+  key: string,
+  maxRequests: number,
+  windowSeconds: number = RATE_LIMIT_WINDOW_SEC
+): { allowed: boolean; count: number; retryAfterSec: number } {
   const now = Date.now();
   if (memoryRateLimitStore.size > 500) {
     for (const [entryKey, entry] of memoryRateLimitStore.entries()) {
@@ -34,7 +47,7 @@ function checkMemoryRateLimit(key: string, maxRequests: number): { allowed: bool
 
   const existing = memoryRateLimitStore.get(key);
   if (!existing || existing.resetAt <= now) {
-    memoryRateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_SEC * 1000 });
+    memoryRateLimitStore.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
     return { allowed: true, count: 1, retryAfterSec: 0 };
   }
 
@@ -50,7 +63,11 @@ function checkMemoryRateLimit(key: string, maxRequests: number): { allowed: bool
   return { allowed: true, count: existing.count, retryAfterSec: 0 };
 }
 
-async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
+async function checkUpstashRateLimit(
+  key: string,
+  maxRequests: number,
+  windowSeconds: number = RATE_LIMIT_WINDOW_SEC
+): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
   if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
   try {
     const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
@@ -62,7 +79,7 @@ async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<
       },
       body: JSON.stringify([
         ['INCR', key],
-        ['EXPIRE', key, RATE_LIMIT_WINDOW_SEC, 'NX'],
+        ['EXPIRE', key, windowSeconds, 'NX'],
         ['TTL', key],
       ]),
       signal: AbortSignal.timeout(2000),
@@ -71,7 +88,7 @@ async function checkUpstashRateLimit(key: string, maxRequests: number): Promise<
     if (!resp.ok) return null;
     const results = await resp.json();
     const count = Number(results?.[0]?.result ?? 0);
-    const ttl = Math.max(1, Number(results?.[2]?.result ?? RATE_LIMIT_WINDOW_SEC));
+    const ttl = Math.max(1, Number(results?.[2]?.result ?? windowSeconds));
     if (!Number.isFinite(count) || count <= 0) return null;
 
     return {
@@ -157,9 +174,13 @@ async function checkSharedPreAuthRateLimit(
 
 async function checkSharedUserRateLimit(
   userId: string,
-  token: string
+  token: string,
+  maxRequests: number = RATE_LIMIT_MAX_REQUESTS,
+  windowSeconds: number = RATE_LIMIT_WINDOW_SEC,
+  endpointScope: 'gemini' | 'gemini_daily' = 'gemini'
 ): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
-  const upstash = await checkUpstashRateLimit(`rl:gemini:user:${userId}`, RATE_LIMIT_MAX_REQUESTS);
+  const upstashKey = endpointScope === 'gemini_daily' ? `rl:gemini:daily:user:${userId}` : `rl:gemini:user:${userId}`;
+  const upstash = await checkUpstashRateLimit(upstashKey, maxRequests, windowSeconds);
   if (upstash) return upstash;
 
   try {
@@ -171,16 +192,16 @@ async function checkSharedUserRateLimit(
       },
     });
     const { data, error } = await client.rpc('consume_api_rate_limit', {
-      p_endpoint: 'gemini',
-      p_max_requests: RATE_LIMIT_MAX_REQUESTS,
-      p_window_seconds: RATE_LIMIT_WINDOW_SEC,
+      p_endpoint: endpointScope,
+      p_max_requests: maxRequests,
+      p_window_seconds: windowSeconds,
     });
 
     if (!error && data && typeof data.allowed === 'boolean') {
       return {
         allowed: data.allowed,
         count: Number(data.count ?? 0),
-        retryAfterSec: Number(data.retry_after_sec ?? RATE_LIMIT_WINDOW_SEC),
+        retryAfterSec: Number(data.retry_after_sec ?? windowSeconds),
       };
     }
 
@@ -194,7 +215,7 @@ async function checkSharedUserRateLimit(
   if (isProductionStrictRateLimit()) {
     return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
   }
-  return checkMemoryRateLimit(`gemini:${userId}`, RATE_LIMIT_MAX_REQUESTS);
+  return checkMemoryRateLimit(`${endpointScope}:${userId}`, maxRequests, windowSeconds);
 }
 
 function getTrustedClientIp(req: any): string {
@@ -370,6 +391,26 @@ export default async function handler(req: any, res: any) {
     console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'rate_limited', requestId, userId: authResult.userId, status: 429, durationMs: Date.now() - startedAt }));
     res.setHeader('Retry-After', String(limit.retryAfterSec));
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+  }
+
+  const dailyLimit = await checkSharedUserRateLimit(
+    authResult.userId,
+    token,
+    DAILY_LIMIT_MAX_REQUESTS,
+    DAILY_WINDOW_SEC,
+    'gemini_daily'
+  );
+  res.setHeader('X-RateLimit-Daily-Limit', String(DAILY_LIMIT_MAX_REQUESTS));
+  res.setHeader('X-RateLimit-Daily-Remaining', String(Math.max(0, DAILY_LIMIT_MAX_REQUESTS - dailyLimit.count)));
+  if (dailyLimit.unavailable) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'daily_rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
+    return res.status(503).json({ error: 'Rate limiting service temporarily unavailable. Please retry shortly.' });
+  }
+  if (!dailyLimit.allowed) {
+    await recordGeminiTelemetry(token, 'rate_limited', 429, Date.now() - startedAt, requestId, 'daily_limit');
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/gemini', service: 'gemini', event: 'daily_rate_limited', requestId, userId: authResult.userId, status: 429, durationMs: Date.now() - startedAt }));
+    res.setHeader('Retry-After', String(dailyLimit.retryAfterSec));
+    return res.status(429).json({ error: 'Daily limit reached. Please try again tomorrow.' });
   }
 
   const maintenance = await isMaintenanceModeActive(token);
