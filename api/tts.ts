@@ -39,6 +39,7 @@ type RateLimitDiagnostic = {
   httpStatus?: number;
   errorCode?: string;
   errorName?: string;
+  errorMessage?: string;
   commandIndex?: number;
 };
 
@@ -47,6 +48,26 @@ function getSafeErrorName(error: unknown): string {
   return ['Error', 'TypeError', 'AbortError', 'TimeoutError'].includes(error.name)
     ? error.name
     : 'UnknownError';
+}
+
+function getSafeErrorMessage(error: unknown): string | undefined {
+  const message =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message
+        : typeof error === 'string'
+          ? error
+          : undefined;
+  if (!message) return undefined;
+  return message
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED_TOKEN]')
+    .replace(/([?&](?:access_token|token|key|secret|password)=)[^&\s]*/gi, '$1[REDACTED]')
+    .replace(/\b(access[_-]?token|api[_-]?key|token|secret|password|service[_-]?role[_-]?key)\b(\s*[:=]\s*)["']?[^"'\s,;)}]+/gi, '$1$2[REDACTED]')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[REDACTED_URL]')
+    .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '[REDACTED_VALUE]')
+    .slice(0, 240);
 }
 
 function checkMemoryRateLimit(
@@ -117,6 +138,7 @@ async function checkUpstashRateLimit(
       outcome: 'failed',
       reason: errorName === 'TimeoutError' || errorName === 'AbortError' ? 'request_timeout' : 'network_error',
       errorName,
+      errorMessage: getSafeErrorMessage(error),
     });
     return null;
   }
@@ -147,11 +169,17 @@ async function checkUpstashRateLimit(
     (result) => result && typeof result === 'object' && 'error' in result
   );
   if (failedCommandIndex >= 0) {
+    const failedResult = results[failedCommandIndex];
     diagnostics?.push({
       provider: 'upstash',
       outcome: 'failed',
       reason: 'redis_command_error',
       commandIndex: failedCommandIndex,
+      errorMessage: getSafeErrorMessage(
+        failedResult && typeof failedResult === 'object' && 'error' in failedResult
+          ? failedResult.error
+          : undefined
+      ),
     });
     return null;
   }
@@ -255,6 +283,7 @@ async function checkSharedPreAuthRateLimit(
           outcome: 'failed',
           reason: 'rpc_error',
           errorCode,
+          errorMessage: getSafeErrorMessage(error.message),
         });
       } else if (data && typeof data.allowed === 'boolean') {
         return {
@@ -271,11 +300,19 @@ async function checkSharedPreAuthRateLimit(
         outcome: 'failed',
         reason: 'rpc_exception',
         errorName: getSafeErrorName(error),
+        errorMessage: getSafeErrorMessage(error),
       });
     }
   }
 
   if (isProductionStrictRateLimit()) {
+    if (diagnostics.length === 0) {
+      diagnostics.push({
+        provider: 'upstash',
+        outcome: 'failed',
+        reason: 'provider_returned_no_decision_or_diagnostic',
+      });
+    }
     return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true, diagnostics };
   }
   return checkMemoryRateLimit(`preauth:tts:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
@@ -582,6 +619,11 @@ export default async function handler(req: any, res: any) {
       requestId,
       status: 503,
       durationMs: Date.now() - startedAt,
+      rateLimitDiagnosticsVersion: 2,
+      rateLimitConfiguration: {
+        upstashConfigured: Boolean(UPSTASH_URL && UPSTASH_TOKEN),
+        supabaseServiceRoleConfigured: Boolean(supabaseUrl && serviceRoleKey),
+      },
       rateLimitProviders: preAuthLimit.diagnostics,
     }));
     res.setHeader('Retry-After', String(preAuthLimit.retryAfterSec));

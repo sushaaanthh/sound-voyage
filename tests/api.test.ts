@@ -455,6 +455,8 @@ test('TTS pre-auth rate limiter reports safe provider diagnostics and keeps prod
     'VITE_DB_URL',
     'VITE_DB_ANON_KEY',
     'ENFORCE_SHARED_RATE_LIMIT',
+    'VERCEL_ENV',
+    'TTS_PREAUTH_IP_MAX_REQUESTS',
   ];
   const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
   const restoreEnv = () => {
@@ -521,7 +523,78 @@ test('TTS pre-auth rate limiter reports safe provider diagnostics and keeps prod
         missingEnv: ['SUPABASE_SERVICE_ROLE_KEY'],
       },
     ]);
+    assert.equal(diagnostic.rateLimitDiagnosticsVersion, 2);
+    assert.deepEqual(diagnostic.rateLimitConfiguration, {
+      upstashConfigured: true,
+      supabaseServiceRoleConfigured: false,
+    });
     assert.equal(logLines[0].includes('do-not-log-this-token'), false);
+  });
+
+  await t.test('logs the sanitized Supabase RPC error details when both configured providers fail', async (t) => {
+    const originalFetch = globalThis.fetch;
+    const originalConsoleError = console.error;
+    const originalServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const logLines: string[] = [];
+
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.failure.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'do-not-log-this-token';
+    process.env.VITE_DB_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'do-not-log-this-service-role-key';
+    process.env.ENFORCE_SHARED_RATE_LIMIT = 'true';
+
+    const { default: handler } = await import(`../api/tts.ts?preauth-rpc-error=${Date.now()}`);
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('redis.failure.test/pipeline')) {
+        return new Response('unavailable', { status: 503 });
+      }
+      if (url.includes('/rest/v1/rpc/consume_preauth_rate_limit')) {
+        return new Response(JSON.stringify({
+          code: 'PGRST202',
+          message: 'RPC failed service_role_key=do-not-log-this-service-role-key Bearer do-not-log-this-token',
+        }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new Error(`Unexpected fetch in pre-auth RPC error test: ${url}`);
+    }) as typeof fetch;
+    console.error = (message?: any) => logLines.push(String(message));
+
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+      console.error = originalConsoleError;
+      if (originalServiceRoleKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = originalServiceRoleKey;
+    });
+
+    const response = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          'content-type': 'application/json',
+          'x-request-id': 'preauth-rpc-error-1',
+          'x-real-ip': '203.0.113.58',
+        },
+        body: { text: 'child' },
+      },
+      response
+    );
+
+    assert.equal(response.statusCode, 503);
+    const diagnostic = JSON.parse(logLines[0]);
+    assert.equal(diagnostic.rateLimitDiagnosticsVersion, 2);
+    assert.deepEqual(diagnostic.rateLimitProviders, [
+      { provider: 'upstash', outcome: 'failed', reason: 'http_error', httpStatus: 503 },
+      {
+        provider: 'supabase',
+        outcome: 'failed',
+        reason: 'rpc_error',
+        errorCode: 'PGRST202',
+        errorMessage: 'RPC failed service_role_key=[REDACTED] Bearer [REDACTED]',
+      },
+    ]);
+    assert.equal(logLines[0].includes('do-not-log-this'), false);
   });
 
   await t.test('uses the service-role RPC when Upstash is unconfigured and reaches Azure after auth and limits', async (t) => {
@@ -601,6 +674,76 @@ test('TTS pre-auth rate limiter reports safe provider diagnostics and keeps prod
     assert.equal(userRateLimitRpcCalls, 2);
     assert.equal(azureCalls, 1);
     assert.match(azureSsml, /voice name="en-IN-NeerjaNeural"/);
+  });
+
+  await t.test('keeps concurrent requests atomically rate-limited and allows the request within quota', async (t) => {
+    const originalFetch = globalThis.fetch;
+    const originalEnvState = new Map(envNames.map((name) => [name, process.env[name]]));
+    let redisCount = 0;
+    let azureCalls = 0;
+
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.concurrent.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-concurrent-token';
+    process.env.TTS_PREAUTH_IP_MAX_REQUESTS = '1';
+    process.env.VERCEL_ENV = 'production';
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    const { default: handler } = await import(`../api/tts.ts?preauth-concurrent=${Date.now()}`);
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('redis.concurrent.test/pipeline')) {
+        redisCount += 1;
+        return new Response(JSON.stringify([{ result: redisCount }, { result: 1 }, { result: 60 }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/auth/v1/user')) {
+        return new Response(JSON.stringify({ id: 'user-api-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('tts.speech.microsoft.com')) {
+        azureCalls += 1;
+        return new Response(Uint8Array.from([0x49, 0x44, 0x33]), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      }
+      throw new Error(`Unexpected fetch in concurrent pre-auth test: ${url}`);
+    }) as typeof fetch;
+
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+      for (const [name, value] of originalEnvState) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    const makeRequest = (requestId: string) => {
+      const response = createMockRes();
+      return handler(
+        {
+          method: 'POST',
+          headers: {
+            origin: 'https://sound-voyage-app.vercel.app',
+            authorization: `Bearer ${VALID_JWT}`,
+            'content-type': 'application/json',
+            'x-request-id': requestId,
+            'x-real-ip': '203.0.113.59',
+          },
+          body: { text: 'child', contentType: 'word' },
+        },
+        response
+      ).then(() => response);
+    };
+
+    const responses = await Promise.all([makeRequest('preauth-concurrent-1'), makeRequest('preauth-concurrent-2')]);
+    assert.deepEqual(responses.map((response) => response.statusCode).sort(), [200, 429]);
+    assert.equal(azureCalls, 1);
+    assert.ok(responses.find((response) => response.statusCode === 429)?.headers['retry-after']);
   });
 
   t.after(restoreEnv);
