@@ -61,6 +61,23 @@ test('ttsClient deduplicates concurrent requests, caches blobs, and respects 4xx
   assert.equal(u4, null);
   assert.equal(ttsFetchCount, 2);
 
+  clearTTSAudioCache();
+  let preAuthFailureRequests = 0;
+  globalThis.fetch = (async () => {
+    preAuthFailureRequests += 1;
+    return new Response(JSON.stringify({
+      error: 'TTS rate limiting is temporarily unavailable. Please retry shortly.',
+      code: 'PREAUTH_RATE_LIMITER_UNAVAILABLE',
+      requestId: 'preauth-test-1',
+    }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'preauth-test-1' },
+    });
+  }) as typeof fetch;
+  const unavailable = await fetchTTSAudio('child', false, 'word');
+  assert.equal(unavailable, null);
+  assert.equal(preAuthFailureRequests, 1);
+
   // Empty 0-byte audio/mpeg blob is rejected and not cached
   clearTTSAudioCache();
   globalThis.fetch = (async () => {

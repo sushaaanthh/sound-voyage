@@ -446,3 +446,162 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     else delete process.env.TTS_DAILY_LIMIT_MAX_REQUESTS;
   });
 });
+
+test('TTS pre-auth rate limiter reports safe provider diagnostics and keeps production fail-closed', async (t) => {
+  const envNames = [
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'VITE_DB_URL',
+    'VITE_DB_ANON_KEY',
+    'ENFORCE_SHARED_RATE_LIMIT',
+  ];
+  const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]));
+  const restoreEnv = () => {
+    for (const [name, value] of savedEnv) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+
+  await t.test('records Upstash HTTP failure and missing Supabase service role without exposing secrets', async (t) => {
+    const originalFetch = globalThis.fetch;
+    const originalConsoleError = console.error;
+    const logLines: string[] = [];
+
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.failure.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'do-not-log-this-token';
+    process.env.VITE_DB_URL = 'https://test-project.supabase.co';
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.ENFORCE_SHARED_RATE_LIMIT = 'true';
+
+    const { default: handler } = await import(`../api/tts.ts?preauth-failure=${Date.now()}`);
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('redis.failure.test/pipeline')) {
+        return new Response('unavailable', { status: 503 });
+      }
+      throw new Error(`Unexpected fetch in pre-auth failure test: ${url}`);
+    }) as typeof fetch;
+    console.error = (message?: any) => logLines.push(String(message));
+
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+      console.error = originalConsoleError;
+    });
+
+    const response = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          'content-type': 'application/json',
+          'x-request-id': 'preauth-failure-1',
+          'x-real-ip': '203.0.113.56',
+        },
+        body: { text: 'child' },
+      },
+      response
+    );
+
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers['retry-after'], '15');
+    assert.equal(response.body.code, 'PREAUTH_RATE_LIMITER_UNAVAILABLE');
+    assert.equal(response.body.requestId, 'preauth-failure-1');
+    assert.equal(logLines.length, 1);
+    const diagnostic = JSON.parse(logLines[0]);
+    assert.equal(diagnostic.event, 'preauth_rate_limiter_unavailable');
+    assert.deepEqual(diagnostic.rateLimitProviders, [
+      { provider: 'upstash', outcome: 'failed', reason: 'http_error', httpStatus: 503 },
+      {
+        provider: 'supabase',
+        outcome: 'not_configured',
+        reason: 'missing_environment',
+        missingEnv: ['SUPABASE_SERVICE_ROLE_KEY'],
+      },
+    ]);
+    assert.equal(logLines[0].includes('do-not-log-this-token'), false);
+  });
+
+  await t.test('uses the service-role RPC when Upstash is unconfigured and reaches Azure after auth and limits', async (t) => {
+    const originalFetch = globalThis.fetch;
+    const originalEnvState = new Map(envNames.map((name) => [name, process.env[name]]));
+    let preAuthRpcCalls = 0;
+    let userRateLimitRpcCalls = 0;
+    let azureCalls = 0;
+    let azureSsml = '';
+
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key';
+    process.env.VITE_DB_URL = 'https://test-project.supabase.co';
+    process.env.VITE_DB_ANON_KEY = 'test-anon-key';
+    process.env.ENFORCE_SHARED_RATE_LIMIT = 'true';
+
+    const { default: handler } = await import(`../api/tts.ts?preauth-fallback=${Date.now()}`);
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('/rest/v1/rpc/consume_preauth_rate_limit')) {
+        preAuthRpcCalls += 1;
+        return json({ allowed: true, count: 1, retry_after_sec: 60 });
+      }
+      if (url.includes('/rest/v1/rpc/consume_api_rate_limit')) {
+        userRateLimitRpcCalls += 1;
+        return json({ allowed: true, count: userRateLimitRpcCalls, retry_after_sec: 60 });
+      }
+      if (url.includes('/rest/v1/rpc/get_public_platform_config')) return json([]);
+      if (url.includes('/rest/v1/rpc/record_api_telemetry_event')) return json({});
+      if (url.includes('/auth/v1/user')) return json({ id: 'user-preauth-1' });
+      if (url.includes('centralindia.tts.speech.microsoft.com')) {
+        azureCalls += 1;
+        azureSsml = String(init?.body || '');
+        return new Response(Uint8Array.from([0x49, 0x44, 0x33, 0x03]), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      }
+      throw new Error(`Unexpected fetch in pre-auth fallback test: ${url}`);
+    }) as typeof fetch;
+
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+      for (const [name, value] of originalEnvState) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    const response = createMockRes();
+    await handler(
+      {
+        method: 'POST',
+        headers: {
+          origin: 'https://sound-voyage-app.vercel.app',
+          authorization: `Bearer ${VALID_JWT}`,
+          'content-type': 'application/json',
+          'x-request-id': 'preauth-fallback-1',
+          'x-real-ip': '203.0.113.57',
+        },
+        body: { text: 'child', contentType: 'word' },
+      },
+      response
+    );
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers['content-type'], 'audio/mpeg');
+    assert.equal(response.headers['x-request-id'], 'preauth-fallback-1');
+    assert.equal(preAuthRpcCalls, 1);
+    assert.equal(userRateLimitRpcCalls, 2);
+    assert.equal(azureCalls, 1);
+    assert.match(azureSsml, /voice name="en-IN-NeerjaNeural"/);
+  });
+
+  t.after(restoreEnv);
+});

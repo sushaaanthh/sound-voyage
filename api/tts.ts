@@ -30,6 +30,24 @@ const ALLOWED_CONTENT_TYPES = new Set(['question', 'word', 'phoneme']);
 const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
 let cachedMaintenanceState: { checkedAt: number; maintenanceMode: boolean; message: string } | null = null;
 
+type RateLimitDiagnostic = {
+  provider: 'upstash' | 'supabase';
+  outcome: 'not_configured' | 'failed';
+  reason: string;
+  missingEnv?: string[];
+  httpStatus?: number;
+  errorCode?: string;
+  errorName?: string;
+  commandIndex?: number;
+};
+
+function getSafeErrorName(error: unknown): string {
+  if (!(error instanceof Error)) return 'UnknownError';
+  return ['Error', 'TypeError', 'AbortError', 'TimeoutError'].includes(error.name)
+    ? error.name
+    : 'UnknownError';
+}
+
 function checkMemoryRateLimit(
   key: string,
   maxRequests: number,
@@ -63,12 +81,22 @@ function checkMemoryRateLimit(
 async function checkUpstashRateLimit(
   key: string,
   maxRequests: number,
-  windowSeconds: number = RATE_LIMIT_WINDOW_SEC
+  windowSeconds: number = RATE_LIMIT_WINDOW_SEC,
+  diagnostics?: RateLimitDiagnostic[]
 ): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
-  if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
+  const missingEnv = [
+    ...(!UPSTASH_URL ? ['UPSTASH_REDIS_REST_URL'] : []),
+    ...(!UPSTASH_TOKEN ? ['UPSTASH_REDIS_REST_TOKEN'] : []),
+  ];
+  if (missingEnv.length > 0) {
+    diagnostics?.push({ provider: 'upstash', outcome: 'not_configured', reason: 'missing_environment', missingEnv });
+    return null;
+  }
+
+  let response: Response;
   try {
     const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
-    const resp = await fetch(`${baseUrl}/pipeline`, {
+    response = await fetch(`${baseUrl}/pipeline`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${UPSTASH_TOKEN}`,
@@ -81,21 +109,64 @@ async function checkUpstashRateLimit(
       ]),
       signal: AbortSignal.timeout(2000),
     });
-
-    if (!resp.ok) return null;
-    const results = await resp.json();
-    const count = Number(results?.[0]?.result ?? 0);
-    const ttl = Math.max(1, Number(results?.[2]?.result ?? windowSeconds));
-    if (!Number.isFinite(count) || count <= 0) return null;
-
-    return {
-      allowed: count <= maxRequests,
-      count,
-      retryAfterSec: ttl,
-    };
-  } catch {
+  } catch (error) {
+    const errorName = getSafeErrorName(error);
+    diagnostics?.push({
+      provider: 'upstash',
+      outcome: 'failed',
+      reason: errorName === 'TimeoutError' || errorName === 'AbortError' ? 'request_timeout' : 'network_error',
+      errorName,
+    });
     return null;
   }
+
+  if (!response.ok) {
+    diagnostics?.push({
+      provider: 'upstash',
+      outcome: 'failed',
+      reason: 'http_error',
+      httpStatus: response.status,
+    });
+    return null;
+  }
+
+  let results: unknown;
+  try {
+    results = await response.json();
+  } catch {
+    diagnostics?.push({ provider: 'upstash', outcome: 'failed', reason: 'invalid_json' });
+    return null;
+  }
+
+  if (!Array.isArray(results) || results.length < 3) {
+    diagnostics?.push({ provider: 'upstash', outcome: 'failed', reason: 'invalid_pipeline_response' });
+    return null;
+  }
+  const failedCommandIndex = results.findIndex(
+    (result) => result && typeof result === 'object' && 'error' in result
+  );
+  if (failedCommandIndex >= 0) {
+    diagnostics?.push({
+      provider: 'upstash',
+      outcome: 'failed',
+      reason: 'redis_command_error',
+      commandIndex: failedCommandIndex,
+    });
+    return null;
+  }
+
+  const count = Number(results[0]?.result);
+  if (!Number.isSafeInteger(count) || count <= 0) {
+    diagnostics?.push({ provider: 'upstash', outcome: 'failed', reason: 'invalid_counter_value' });
+    return null;
+  }
+  const rawTtl = Number(results[2]?.result);
+  const retryAfterSec = Number.isFinite(rawTtl) && rawTtl > 0 ? Math.ceil(rawTtl) : windowSeconds;
+  return {
+    allowed: count <= maxRequests,
+    count,
+    retryAfterSec,
+  };
 }
 
 function isProductionStrictRateLimit(): boolean {
@@ -133,11 +204,34 @@ async function recordTtsTelemetry(
 
 async function checkSharedPreAuthRateLimit(
   clientIp: string
-): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
-  const upstash = await checkUpstashRateLimit(`rl:preauth:tts:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
+): Promise<{
+  allowed: boolean;
+  count: number;
+  retryAfterSec: number;
+  unavailable?: boolean;
+  diagnostics?: RateLimitDiagnostic[];
+}> {
+  const diagnostics: RateLimitDiagnostic[] = [];
+  const upstash = await checkUpstashRateLimit(
+    `rl:preauth:tts:${clientIp}`,
+    PREAUTH_IP_MAX_REQUESTS,
+    RATE_LIMIT_WINDOW_SEC,
+    diagnostics
+  );
   if (upstash) return upstash;
 
-  if (supabaseUrl && serviceRoleKey) {
+  const missingSupabaseEnv = [
+    ...(!supabaseUrl ? ['VITE_DB_URL or DB_URL'] : []),
+    ...(!serviceRoleKey ? ['SUPABASE_SERVICE_ROLE_KEY'] : []),
+  ];
+  if (missingSupabaseEnv.length > 0) {
+    diagnostics.push({
+      provider: 'supabase',
+      outcome: 'not_configured',
+      reason: 'missing_environment',
+      missingEnv: missingSupabaseEnv,
+    });
+  } else {
     try {
       const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -151,20 +245,37 @@ async function checkSharedPreAuthRateLimit(
         p_max_requests: PREAUTH_IP_MAX_REQUESTS,
         p_window_seconds: RATE_LIMIT_WINDOW_SEC,
       });
-      if (!error && data && typeof data.allowed === 'boolean') {
+      if (error) {
+        const errorCode = typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code)
+          ? error.code
+          : undefined;
+        diagnostics.push({
+          provider: 'supabase',
+          outcome: 'failed',
+          reason: 'rpc_error',
+          errorCode,
+        });
+      } else if (data && typeof data.allowed === 'boolean') {
         return {
           allowed: data.allowed,
           count: Number(data.count ?? 0),
           retryAfterSec: Number(data.retry_after_sec ?? RATE_LIMIT_WINDOW_SEC),
         };
+      } else {
+        diagnostics.push({ provider: 'supabase', outcome: 'failed', reason: 'invalid_rpc_response' });
       }
-    } catch {
-      // Check strict production policy before fallback
+    } catch (error) {
+      diagnostics.push({
+        provider: 'supabase',
+        outcome: 'failed',
+        reason: 'rpc_exception',
+        errorName: getSafeErrorName(error),
+      });
     }
   }
 
   if (isProductionStrictRateLimit()) {
-    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
+    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true, diagnostics };
   }
   return checkMemoryRateLimit(`preauth:tts:${clientIp}`, PREAUTH_IP_MAX_REQUESTS);
 }
@@ -462,8 +573,22 @@ export default async function handler(req: any, res: any) {
   const clientIp = getTrustedClientIp(req);
   const preAuthLimit = await checkSharedPreAuthRateLimit(clientIp);
   if (preAuthLimit.unavailable) {
-    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'preauth_rate_limiter_unavailable', requestId, status: 503, durationMs: Date.now() - startedAt }));
-    return res.status(503).json({ error: 'Service temporarily unavailable. Please retry shortly.' });
+    console.error(JSON.stringify({
+      ts: new Date().toISOString(),
+      endpoint: '/api/tts',
+      service: 'tts',
+      event: 'preauth_rate_limiter_unavailable',
+      requestId,
+      status: 503,
+      durationMs: Date.now() - startedAt,
+      rateLimitProviders: preAuthLimit.diagnostics,
+    }));
+    res.setHeader('Retry-After', String(preAuthLimit.retryAfterSec));
+    return res.status(503).json({
+      error: 'TTS rate limiting is temporarily unavailable. Please retry shortly.',
+      code: 'PREAUTH_RATE_LIMITER_UNAVAILABLE',
+      requestId,
+    });
   }
   if (!preAuthLimit.allowed) {
     console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'preauth_rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));

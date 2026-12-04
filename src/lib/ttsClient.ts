@@ -11,9 +11,11 @@ const inFlightAudioRequests = new Map<string, Promise<Blob>>();
 
 class NonRetryableTTSError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -167,10 +169,29 @@ async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?
 
   if (!response.ok) {
     const requestId = response.headers.get('x-request-id');
+    let responseError: { error?: string; code?: string } | undefined;
+    try {
+      const body: unknown = await response.clone().json();
+      if (body && typeof body === 'object') {
+        const record = body as Record<string, unknown>;
+        responseError = {
+          error: typeof record.error === 'string' ? record.error.slice(0, 200) : undefined,
+          code: typeof record.code === 'string' ? record.code.slice(0, 80) : undefined,
+        };
+      }
+    } catch {
+      // The status and request ID remain available when an error body is not JSON.
+    }
+
     const requestContext = requestId ? ` (request ${requestId})` : '';
-    const errMsg = `Serverless TTS failed with status ${response.status}${requestContext}`;
-    if (response.status >= 400 && response.status < 500) {
-      throw new NonRetryableTTSError(response.status, errMsg);
+    const codeContext = responseError?.code ? ` [${responseError.code}]` : '';
+    const messageContext = responseError?.error ? `: ${responseError.error}` : '';
+    const errMsg = `Serverless TTS failed with status ${response.status}${codeContext}${requestContext}${messageContext}`;
+    if (
+      (response.status >= 400 && response.status < 500) ||
+      responseError?.code === 'PREAUTH_RATE_LIMITER_UNAVAILABLE'
+    ) {
+      throw new NonRetryableTTSError(response.status, errMsg, responseError?.code);
     }
     throw new Error(errMsg);
   }
