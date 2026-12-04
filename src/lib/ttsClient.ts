@@ -166,7 +166,9 @@ async function fetchViaServerless(text: string, isPhoneme: boolean, contentType?
   });
 
   if (!response.ok) {
-    const errMsg = `Serverless TTS failed with status ${response.status}`;
+    const requestId = response.headers.get('x-request-id');
+    const requestContext = requestId ? ` (request ${requestId})` : '';
+    const errMsg = `Serverless TTS failed with status ${response.status}${requestContext}`;
     if (response.status >= 400 && response.status < 500) {
       throw new NonRetryableTTSError(response.status, errMsg);
     }

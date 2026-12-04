@@ -58,6 +58,9 @@ export default function SoundSorter() {
   const [audioCache, setAudioCache] = useState<Record<string, HTMLAudioElement>>({});
 
   const startTimeRef = useRef<number>(Date.now());
+  const cachedAudioUrlsRef = useRef<string[]>([]);
+  const cachedAudioElementsRef = useRef<HTMLAudioElement[]>([]);
+  const availableSoundTextsKey = JSON.stringify(availableSounds.map(({ text }) => text));
 
   const resolveTTSText = (sound: string, contentType: AudioContentType = 'word'): string => {
     if (contentType === 'phoneme' || sound.startsWith('/')) {
@@ -80,7 +83,12 @@ export default function SoundSorter() {
 
     if (cached) {
       cached.currentTime = 0; // Reset to start
-      Promise.resolve(cached.play()).catch(playStrictAzure);
+      try {
+        Promise.resolve(cached.play()).catch(playStrictAzure);
+      } catch (err) {
+        console.error('[SoundSorter] Cached audio playback failed:', err);
+        playStrictAzure();
+      }
     } else {
       playStrictAzure();
     }
@@ -104,6 +112,18 @@ export default function SoundSorter() {
       setupQuestion(selected[0]);
     }
   }, [levelStr]);
+
+  useEffect(() => () => {
+    for (const audio of cachedAudioElementsRef.current) {
+      audio.pause();
+      audio.src = '';
+    }
+    for (const url of cachedAudioUrlsRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    cachedAudioElementsRef.current = [];
+    cachedAudioUrlsRef.current = [];
+  }, []);
 
   // Setup state for active question
   const setupQuestion = (q: SorterWord) => {
@@ -170,12 +190,13 @@ export default function SoundSorter() {
       ];
 
       for (const ttsText of soundsToFetch) {
+        if (!active) break;
         if (!audioCache[ttsText] && !newEntries[ttsText]) {
           const url = await fetchTTSAudio(ttsText, false, 'word');
           if (url) {
             if (!active) {
               URL.revokeObjectURL(url);
-              continue;
+              break;
             }
             createdUrls.push(url);
             newEntries[ttsText] = new Audio(url);
@@ -183,6 +204,9 @@ export default function SoundSorter() {
         }
       }
       if (active && Object.keys(newEntries).length > 0) {
+        cachedAudioUrlsRef.current.push(...createdUrls);
+        cachedAudioElementsRef.current.push(...Object.values(newEntries));
+        createdUrls.length = 0;
         setAudioCache(prev => ({ ...prev, ...newEntries }));
       }
     };
@@ -195,7 +219,7 @@ export default function SoundSorter() {
       active = false;
       createdUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [currentIndex, availableSounds]);
+  }, [currentIndex, availableSoundTextsKey]);
 
   // Handle clicking an available part to place in slot
   const handlePartSelect = (partId: number) => {
