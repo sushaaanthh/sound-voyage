@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import type { ServerSupabaseClient } from '../_shared/supabase.js';
 
 const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
 const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
@@ -456,7 +457,7 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  const client = createClient<any>(supabaseUrl, supabaseAnonKey, {
+  const client: ServerSupabaseClient = createClient<any>(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       headers: { Authorization: `Bearer ${token}` },

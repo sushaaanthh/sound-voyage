@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { createClient } from '@supabase/supabase-js';
+import type { ServerSupabaseClient } from './_shared/supabase.js';
 
 const apiKey = process.env.GEMINI_API_KEY;
 const genAI = new GoogleGenerativeAI(apiKey || '');
@@ -301,7 +302,7 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
     if (!token || token.length > 4096 || token.split('.').length !== 3) {
       return { authenticated: false };
     }
-    const client = createClient(supabaseUrl, supabaseAnonKey, {
+    const client: ServerSupabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),

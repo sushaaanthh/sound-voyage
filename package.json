@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "test": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/unit.test.ts tests/api.test.ts tests/workflows-and-security.test.ts tests/migrations-and-build.test.ts tests/push-and-recovery.test.ts tests/admin.test.ts",
     "test:integration": "node --experimental-strip-types --import ./tests/register-alias.mjs --test tests/integration/supabase.staging.test.ts",

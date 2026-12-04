@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { createClient } from '@supabase/supabase-js';
+import type { ServerSupabaseClient } from './_shared/supabase.js';
 
 const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
 const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
@@ -426,7 +427,7 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
     if (!token || token.length > 4096 || token.split('.').length !== 3) {
       return { authenticated: false };
     }
-    const client = createClient(supabaseUrl, supabaseAnonKey, {
+    const client: ServerSupabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
