@@ -177,46 +177,46 @@ export default function ResultScreen() {
         <ThemeToggle />
       </div>
 
-      <div className="relative z-10 max-w-2xl w-full animate-in fade-in zoom-in duration-500">
-        <div className="bg-card border border-border rounded-[2rem] shadow-2xl p-12 text-center">
+      <div className="relative z-10 max-w-xs sm:max-w-xs md:max-w-2xl w-full animate-in fade-in zoom-in duration-500">
+        <div className="bg-card border border-border rounded-[2rem] shadow-2xl p-6 sm:p-6 md:p-12 text-center">
           <div className="inline-flex items-center justify-center w-32 h-32 rounded-full bg-background border border-border mb-8 shadow-2xl animate-in zoom-in duration-700">
-            <IconComponent className={`w-16 h-16 ${iconColorClass}`} />
+            <IconComponent className={`w-14 h-14 md:w-16 md:h-16 ${iconColorClass}`} />
           </div>
 
-          <h1 className="mb-4 text-foreground text-3xl font-bold">{title}</h1>
-          <p className="mb-12 opacity-80 text-foreground" style={{ fontSize: '1.25rem' }}>
+          <h1 className="mb-4 text-foreground text-2xl sm:text-2xl md:text-3xl font-bold">{title}</h1>
+          <p className="mb-12 opacity-80 text-foreground font-sans" style={{ fontSize: '1rem' }}>
             {subtitle}
           </p>
 
           <div className="flex flex-col md:flex-row items-stretch justify-center gap-4 w-full mb-12">
-            <div className="flex-1 w-full p-6 rounded-[1.5rem] bg-background border border-border animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: '200ms' }}>
+            <div className="flex-1 w-full p-4 sm:p-4 md:p-6 rounded-[1.5rem] bg-background border border-border animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: '200ms' }}>
               <div className="flex items-center justify-center gap-2 mb-2">
-                <Target className="w-5 h-5 text-[#FF6347]" />
+                <Target className="w-4 h-4 sm:w-4 sm:h-4 md:w-5 md:h-5 text-[#FF6347]" />
               </div>
-              <p className="text-3xl mb-1 text-foreground font-extrabold">{accuracy}%</p>
-              <p className="text-sm text-muted-foreground">Accuracy</p>
+              <p className="text-2xl sm:text-2xl md:text-3xl mb-1 text-foreground font-extrabold">{accuracy}%</p>
+              <p className="text-xs text-muted-foreground">Accuracy</p>
             </div>
 
-            <div className="flex-1 w-full p-6 rounded-[1.5rem] bg-background border border-border animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: '300ms' }}>
+            <div className="flex-1 w-full p-4 sm:p-4 md:p-6 rounded-[1.5rem] bg-background border border-border animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: '300ms' }}>
               <div className="flex items-center justify-center gap-2 mb-2">
-                <Trophy className="w-5 h-5 text-[#FF6347]" />
+                <Trophy className="w-4 h-4 sm:w-4 sm:h-4 md:w-5 md:h-5 text-[#FF6347]" />
               </div>
-              <p className="text-3xl mb-1 text-foreground font-extrabold">
+              <p className="text-2xl sm:text-2xl md:text-3xl mb-1 text-foreground font-extrabold">
                 {state.decimalScore !== undefined ? `${decimalScore}/10` : `${score}/${totalQuestions}`}
               </p>
-              <p className="text-sm text-muted-foreground">Score</p>
+              <p className="text-xs text-muted-foreground">Score</p>
             </div>
 
-            <div className="flex-1 w-full p-6 rounded-[1.5rem] bg-background border border-border animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: '400ms' }}>
+            <div className="flex-1 w-full p-4 sm:p-4 md:p-6 rounded-[1.5rem] bg-background border border-border animate-in fade-in slide-in-from-bottom-4" style={{ animationDelay: '400ms' }}>
               <div className="flex items-center justify-center gap-2 mb-2">
-                <Clock className="w-5 h-5 text-[#FF6347]" />
+                <Clock className="w-4 h-4 sm:w-4 sm:h-4 md:w-5 md:h-5 text-[#FF6347]" />
               </div>
-              <p className="text-3xl mb-1 text-foreground font-extrabold">{timeTaken}</p>
-              <p className="text-sm text-muted-foreground">Time Taken</p>
+              <p className="text-2xl sm:text-2xl md:text-3xl mb-1 text-foreground font-extrabold">{timeTaken}</p>
+              <p className="text-xs text-muted-foreground">Time Taken</p>
             </div>
           </div>
 
-          <div className="flex flex-col-reverse md:flex-row gap-4 w-full">
+          <div className="flex flex-col-reverse md:flex-row gap-3 sm:gap-3 md:gap-4 w-full">
             <button
               onClick={() => {
                 if (accuracy >= 60) {
@@ -228,19 +228,19 @@ export default function ResultScreen() {
                   });
                 }
               }}
-              className="w-full md:w-1/2 flex items-center justify-center gap-2 px-8 py-4 rounded-[2rem] border border-border bg-background hover:bg-secondary hover:scale-105 active:scale-95 transition-all duration-300 text-foreground font-bold"
+              className="w-full md:w-1/2 flex items-center justify-center gap-2 px-6 sm:px-6 md:px-8 py-3 sm:py-3 md:py-4 rounded-[2rem] border border-border bg-background hover:bg-secondary hover:scale-105 active:scale-95 transition-all duration-300 text-foreground font-bold text-sm sm:text-base font-medium"
             >
-              <RotateCcw className="w-5 h-5 text-[#FF6347]" />
+              <RotateCcw className="w-4 sm:w-4 md:w-5 h-4 sm:h-4 md:h-5 text-[#FF6347]" />
               Try Again
             </button>
 
             {accuracy >= 60 && (
               <button
                 onClick={handleContinue}
-                className="w-full md:w-1/2 flex items-center justify-center gap-2 px-8 py-4 rounded-[2rem] bg-[#FF6347] hover:bg-[#FF6347]/90 hover:scale-105 active:scale-95 transition-all duration-300 text-white font-bold"
+                className="w-full md:w-1/2 flex items-center justify-center gap-2 px-6 sm:px-6 md:px-8 py-3 sm:py-3 md:py-4 rounded-[2rem] bg-[#FF6347] hover:bg-[#FF6347]/90 hover:scale-105 active:scale-95 transition-all duration-300 text-white font-bold text-sm sm:text-base font-medium"
               >
                 Continue
-                <ArrowRight className="w-5 h-5" />
+                <ArrowRight className="w-4 sm:w-4 md:w-5 h-4 sm:h-4 md:h-5" />
               </button>
             )}
           </div>
@@ -256,9 +256,9 @@ export default function ResultScreen() {
       </div>
 
       {/* Celebratory Level 10 Completion Overlay Modal */}
-      {showCelebrationModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-lg flex items-center justify-center z-50 p-6 animate-in fade-in duration-300">
-          <div className="bg-card border-2 border-yellow-500/50 rounded-[2.5rem] max-w-md w-full p-8 text-center shadow-[0_0_50px_rgba(234,179,8,0.3)] relative overflow-hidden animate-in zoom-in-95 duration-500">
+        {showCelebrationModal && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-lg flex items-center justify-center z-50 p-4 sm:p-4 md:p-6 animate-in fade-in duration-300">
+          <div className="bg-card border-2 border-yellow-500/50 rounded-[2.5rem] max-w-md w-full p-6 sm:p-6 md:p-8 text-center shadow-[0_0_50px_rgba(234,179,8,0.3)] relative overflow-hidden animate-in zoom-in-95 duration-500">
             {/* Decorative gold background highlights */}
             <div className="absolute top-0 left-0 w-24 h-24 bg-gradient-to-br from-yellow-500/20 to-transparent rounded-br-full pointer-events-none" />
             <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-yellow-500/20 to-transparent rounded-bl-full pointer-events-none" />
@@ -268,12 +268,12 @@ export default function ResultScreen() {
             <Star className="w-8 h-8 absolute bottom-20 right-8 text-yellow-500/20 animate-bounce pointer-events-none" />
 
             {/* Animated Gold Trophy Container */}
-            <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-yellow-500/10 border border-yellow-500/30 mb-6 relative group">
+            <div className="inline-flex items-center justify-center w-20 h-20 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded-full bg-yellow-500/10 border border-yellow-500/30 mb-4 sm:mb-4 md:mb-6 relative group">
               <div className="absolute inset-0 rounded-full bg-yellow-500/5 animate-ping duration-1000" />
-              <Trophy className="w-12 h-12 text-yellow-500 animate-bounce duration-1000" />
+              <Trophy className="w-10 h-10 sm:w-10 sm:h-10 md:w-12 md:h-12 text-yellow-500 animate-bounce duration-1000" />
             </div>
 
-            <h1 className="text-3xl font-extrabold text-foreground mb-2 tracking-tight">
+            <h1 className="text-2xl sm:text-2xl md:text-3xl font-extrabold text-foreground mb-2 tracking-tight">
               {earnedBadges?.includes(`${gameId}-master`) ? 'Simply Awesome!' : 'Voyage Complete!'}
             </h1>
             <p className="text-yellow-500 font-bold uppercase tracking-wider text-sm mb-4">

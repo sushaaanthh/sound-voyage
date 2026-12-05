@@ -417,7 +417,7 @@ export default function SoundSorter() {
       </div>
 
       {/* Game Content */}
-      <div className="flex-1 max-w-4xl w-full mx-auto px-6 py-8 flex flex-col items-center justify-center">
+      <div className="flex-1 max-w-2xl sm:max-w-2xl md:max-w-4xl w-full mx-auto px-4 sm:px-4 md:px-6 py-6 sm:py-6 md:py-8 flex flex-col items-center justify-center">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentIndex}
@@ -428,11 +428,11 @@ export default function SoundSorter() {
             className="w-full flex flex-col items-center"
           >
             {/* Instructions */}
-            <div className="mb-6 text-center max-w-2xl">
-              <h2 className="text-2xl md:text-3xl font-extrabold font-google-sans leading-tight mb-2">
+            <div className="mb-4 sm:mb-6 md:mb-6 text-center max-w-xl">
+              <h2 className="text-xl sm:text-xl md:text-2xl font-extrabold font-google-sans leading-tight mb-2">
                 {levelConfig.instruction}
               </h2>
-              <p className="text-muted-foreground text-sm font-sans">
+              <p className="text-xs sm:text-sm font-sans">
                 {levelConfig.description} • Question {currentIndex + 1} of {questions.length}
               </p>
             </div>
@@ -442,29 +442,29 @@ export default function SoundSorter() {
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => speak(currentQ.word, 'word')}
-              className="mb-8 p-6 md:p-8 rounded-[2rem] bg-[#FF6347]/10 border-2 border-[#FF6347]/30 text-foreground flex items-center justify-center gap-4 cursor-pointer hover:border-[#FF6347]/50 shadow-sm"
+              className="mb-6 sm:mb-8 md:mb-8 p-4 sm:p-4 md:p-6 rounded-[2rem] bg-[#FF6347]/10 border-2 border-[#FF6347]/30 text-foreground flex items-center justify-center gap-3 sm:gap-4 md:gap-4 cursor-pointer hover:border-[#FF6347]/50 shadow-sm"
               title="Click to play target word"
             >
-              <div className="w-14 h-14 rounded-full bg-[#FF6347] flex items-center justify-center text-white shadow-md">
-                <Volume2 className="w-7 h-7" />
+              <div className="w-10 sm:w-12 md:w-14 h-10 sm:h-12 md:h-14 rounded-full bg-[#FF6347] flex items-center justify-center text-white shadow-md">
+                <Volume2 className="w-5 sm:w-7 md:w-7 h-5 sm:h-7 md:h-7" />
               </div>
               <div className="text-left">
-                <h4 className="font-black text-xl tracking-wide uppercase text-[#FF6347] font-google-sans">
+                <h4 className="font-black text-lg sm:text-xl md:text-xl tracking-wide uppercase text-[#FF6347] font-google-sans">
                   {levelNum <= 5 ? currentQ.word : '???'}
                 </h4>
-                <p className="text-xs text-muted-foreground font-sans mt-0.5">
+                <p className="text-[10px] text-xs sm:text-xs text-muted-foreground font-sans mt-0.5">
                   Click to hear the blending target
                 </p>
               </div>
             </motion.button>
 
             {/* Drop Zones Slots */}
-            <div className="flex flex-wrap justify-center gap-4 mb-10 w-full max-w-2xl px-2">
+            <div className="flex flex-wrap justify-center gap-2 sm:gap-4 md:gap-4 mb-8 sm:mb-10 md:mb-10 w-full max-w-xl px-2">
               {placedParts.map((part, idx) => (
                 <motion.div
                   key={`slot-${idx}`}
                   layout
-                  className={`w-24 h-24 md:w-28 md:h-28 rounded-[1.5rem] border-2 flex flex-col items-center justify-center transition-all ${
+                  className={`w-20 sm:w-24 md:w-28 h-20 sm:h-24 md:h-28 rounded-[1.5rem] border-2 flex flex-col items-center justify-center transition-all ${
                     part
                       ? 'border-[#FF6347]/40 bg-[#FF6347]/5 shadow-sm'
                       : 'border-border bg-card'
@@ -479,10 +479,10 @@ export default function SoundSorter() {
                     >
                       <PhonemeText
                         phoneme={part.toLowerCase()}
-                        className="font-bold text-lg md:text-xl lowercase select-none leading-none"
+                        className="font-bold text-base sm:text-lg md:text-xl lowercase select-none leading-none"
                       />
-                      <div className="absolute top-1.5 right-1.5 p-0.5 rounded-full bg-[#FF6347]/10 text-[#FF6347] hover:bg-[#FF6347]/20 transition-colors">
-                        <X className="w-3 h-3" />
+                      <div className="absolute top-1 sm:top-1.5 md:top-1.5 right-1 sm:right-1.5 md:right-1.5 p-0.5 rounded-full bg-[#FF6347]/10 text-[#FF6347] hover:bg-[#FF6347]/20 transition-colors">
+                        <X className="w-2.5 sm:w-3 md:w-3 h-2.5 sm:h-3 md:h-3" />
                       </div>
                     </motion.button>
                   ) : (
@@ -495,11 +495,11 @@ export default function SoundSorter() {
             </div>
 
             {/* Draggable/Selectable Parts Pool */}
-            <div className="w-full max-w-2xl bg-card/60 backdrop-blur-sm border border-border p-6 rounded-[2rem] shadow-inner mb-8">
-              <p className="text-center text-xs text-muted-foreground uppercase tracking-widest font-sans font-semibold mb-4">
+            <div className="w-full max-w-xl sm:max-w-xl md:max-w-2xl bg-card/60 backdrop-blur-sm border border-border p-4 sm:p-4 md:p-6 rounded-[2rem] shadow-inner mb-6 sm:mb-8 md:mb-8">
+              <p className="text-center text-[10px] text-xs sm:text-xs md:text-xs text-muted-foreground uppercase tracking-widest font-sans font-semibold mb-2 sm:mb-4 md:mb-4">
                 Available Sounds
               </p>
-              <div className="flex flex-wrap justify-center gap-4">
+              <div className="flex flex-wrap justify-center gap-2 sm:gap-4 md:gap-4">
                 {availableSounds.map(part => {
                   return (
                     <motion.button
@@ -509,7 +509,7 @@ export default function SoundSorter() {
                       whileTap={part.isUsed ? {} : { scale: 0.95 }}
                       disabled={part.isUsed}
                       onClick={() => handlePartSelect(part.id)}
-                      className={`w-24 h-24 md:w-28 md:h-28 rounded-[1.5rem] border-2 flex flex-col items-center justify-center p-2 transition-all relative ${
+                      className={`w-20 sm:w-24 md:w-28 h-20 sm:h-24 md:h-28 rounded-[1.5rem] border-2 flex flex-col items-center justify-center p-2 transition-all relative ${
                         part.isUsed
                           ? 'border-border/30 bg-muted/30 text-muted-foreground/30 opacity-40 cursor-not-allowed'
                           : 'border-border bg-card hover:border-[#FF6347] hover:bg-[#FF6347]/5 hover:shadow-md cursor-pointer'
@@ -521,16 +521,16 @@ export default function SoundSorter() {
                             e.stopPropagation();
                             speak(part.text, 'phoneme');
                           }}
-                          className="absolute bottom-1.5 right-1.5 p-1 rounded-full bg-background/80 hover:bg-background border border-border/50 text-[#FF6347] shadow-sm z-10"
+                          className="absolute bottom-1 sm:bottom-1.5 md:bottom-1.5 right-1 sm:right-1.5 md:right-1.5 p-1 rounded-full bg-background/80 hover:bg-background border border-border/50 text-[#FF6347] shadow-sm z-10"
                           title="Speak sound"
                         >
-                          <Volume2 className="w-3.5 h-3.5" />
+                          <Volume2 className="w-2.5 sm:w-3.5 md:w-3.5 h-2.5 sm:h-3.5 md:h-3.5" />
                         </button>
                       )}
                       
                       <PhonemeText
                         phoneme={part.text.toLowerCase()}
-                        className="font-extrabold text-lg md:text-xl lowercase select-none tracking-wide"
+                        className="font-extrabold text-base sm:text-lg md:text-xl lowercase select-none tracking-wide"
                       />
                     </motion.button>
                   );
@@ -539,26 +539,26 @@ export default function SoundSorter() {
             </div>
 
             {/* Gameplay Actions */}
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 sm:gap-4 md:gap-4">
               <button
                 onClick={handleReset}
-                className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-secondary hover:bg-muted hover:scale-105 active:scale-95 border border-border text-foreground text-sm font-semibold transition-all duration-300 cursor-pointer"
+                className="flex items-center gap-2 px-5 sm:px-5 md:px-5 py-2.5 sm:py-3 md:py-3 rounded-2xl bg-secondary hover:bg-muted hover:scale-105 active:scale-95 border border-border text-foreground text-sm sm:text-base font-medium transition-all duration-300 cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4 text-muted-foreground" />
+                <RotateCcw className="w-3 sm:w-4 md:w-4 h-3 sm:h-4 md:h-4 text-muted-foreground" />
                 Reset Board
               </button>
 
               <button
                 onClick={handleSubmit}
                 disabled={!isFilled || isTransitioning}
-                className={`flex items-center gap-2 px-8 py-3.5 rounded-2xl font-bold text-base shadow-md transition-all duration-300 cursor-pointer ${
+                className={`flex items-center gap-2 px-8 sm:px-8 md:px-8 py-2.5 sm:py-3.5 md:py-3.5 rounded-2xl font-bold text-base text-sm sm:text-base transition-all duration-300 cursor-pointer ${
                   !isFilled || isTransitioning
                     ? 'bg-muted border border-border text-muted-foreground cursor-not-allowed opacity-50'
                     : 'bg-[#FF6347] hover:bg-[#FF6347]/95 hover:scale-105 active:scale-95 text-white shadow-[#FF6347]/20 hover:shadow-lg'
                 }`}
               >
                 Verify Sequence
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3 sm:w-4 md:w-4 h-3 sm:h-4 md:h-4" />
               </button>
             </div>
           </motion.div>

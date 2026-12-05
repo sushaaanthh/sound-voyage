@@ -458,7 +458,7 @@ export default function SoundPop({}: SoundPopProps) {
       </div>
 
       {/* Game Content */}
-      <div className="max-w-5xl mx-auto px-8 py-12 flex flex-col items-center">
+      <div className="max-w-2xl sm:max-w-2xl md:max-w-5xl mx-auto px-4 sm:px-4 md:px-8 py-8 sm:py-8 md:py-12 flex flex-col items-center">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentQuestionIndex}
@@ -471,14 +471,14 @@ export default function SoundPop({}: SoundPopProps) {
 
 
             {/* Instruction Title */}
-            <div className="relative flex items-center justify-center w-full min-h-[6rem] max-w-4xl mx-auto px-4 mt-4 mb-4">
+            <div className="relative flex items-center justify-center w-full min-h-[5rem] sm:min-h-[5rem] md:min-h-[6rem] max-w-3xl sm:max-w-3xl md:max-w-4xl mx-auto px-4 mt-4 sm:mt-4 md:mt-4 mb-4 sm:mb-4 md:mb-4">
               {/* Text Container: Add w-full and inset-0 so it doesn't collapse */}
               <div
                 className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                   isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                <h2 className="text-2xl md:text-3xl font-bold text-center font-google-sans text-foreground leading-relaxed px-12">
+                <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-center font-google-sans text-foreground leading-relaxed px-6 sm:px-6 md:px-12">
                   {getInstructionTitle().split(/(\/[^\/]+\/)/g).map((part, idx) => 
                     part.startsWith('/') && part.endsWith('/') && part.length > 2 
                       ? <PhonemeText key={idx} phoneme={part} /> 
@@ -524,20 +524,20 @@ export default function SoundPop({}: SoundPopProps) {
             {mechanic === 'binary-dual' ? (
               <div className="flex flex-col items-center w-full max-w-2xl">
                 {/* Dual Sound Cards */}
-                <div className="flex flex-col sm:flex-row gap-6 w-full mb-12 justify-center items-stretch">
+                <div className="flex flex-col sm:flex-row gap-3 sm:gap-6 md:gap-6 w-full mb-8 sm:mb-12 md:mb-12 justify-center items-stretch">
                   {/* Card 1 */}
                   <button
                     onClick={() => playIndianAudio(currentQuestion.word1 || '', 'word1', currentQuestion.word1, 'word')}
                     disabled={isTransitioning || isPlaying}
-                    className={`flex-1 px-10 py-8 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[140px] min-w-[140px]`}
+                    className={`flex-1 px-8 sm:px-10 md:px-10 py-6 sm:py-8 md:py-8 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-5 sm:gap-6 md:gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[100px] sm:min-h-[140px] md:min-h-[140px] min-w-[100px] sm:min-w-[140px] md:min-w-[140px]`}
                   >
-                    <div className="relative flex items-center justify-center w-full min-w-[10rem] min-h-[3rem]">
+                    <div className="relative flex items-center justify-center w-full min-w-[8rem] sm:min-w-[10rem] md:min-w-[10rem] min-h-[2rem] sm:min-h-[3rem] md:min-h-[3rem]">
                       <div
                         className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                           isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                         }`}
                       >
-                        <h1 className="text-3xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
+                        <h1 className="text-2xl sm:text-3xl md:text-3xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
                           {currentQuestion.word1}
                         </h1>
                       </div>
@@ -549,8 +549,8 @@ export default function SoundPop({}: SoundPopProps) {
                         <AudioWaveMask variant="option" />
                       </div>
                     </div>
-                    <div className="w-10 h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
-                      <Music className="w-5 h-5 animate-in zoom-in" />
+                    <div className="w-8 sm:w-10 md:w-10 h-8 sm:h-10 md:h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
+                      <Music className="w-4 sm:w-5 md:w-5 animate-in zoom-in" />
                     </div>
                   </button>
 
@@ -558,15 +558,15 @@ export default function SoundPop({}: SoundPopProps) {
                   <button
                     onClick={() => playIndianAudio(currentQuestion.word2 || '', 'word2', currentQuestion.word2, 'word')}
                     disabled={isTransitioning || isPlaying}
-                    className={`flex-1 px-10 py-8 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[140px] min-w-[140px]`}
+                    className={`flex-1 px-8 sm:px-10 md:px-10 py-6 sm:py-8 md:py-8 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-5 sm:gap-6 md:gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[100px] sm:min-h-[140px] md:min-h-[140px] min-w-[100px] sm:min-w-[140px] md:min-w-[140px]`}
                   >
-                    <div className="relative flex items-center justify-center w-full min-w-[10rem] min-h-[3rem]">
+                    <div className="relative flex items-center justify-center w-full min-w-[8rem] sm:min-w-[10rem] md:min-w-[10rem] min-h-[2rem] sm:min-h-[3rem] md:min-h-[3rem]">
                       <div
                         className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                           isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                         }`}
                       >
-                        <h1 className="text-3xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
+                        <h1 className="text-2xl sm:text-3xl md:text-3xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
                           {currentQuestion.word2}
                         </h1>
                       </div>
@@ -578,18 +578,18 @@ export default function SoundPop({}: SoundPopProps) {
                         <AudioWaveMask variant="option" />
                       </div>
                     </div>
-                    <div className="w-10 h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
-                      <Music className="w-5 h-5 animate-in zoom-in" />
+                    <div className="w-8 sm:w-10 md:w-10 h-8 sm:h-10 md:h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
+                      <Music className="w-4 sm:w-5 md:w-5 animate-in zoom-in" />
                     </div>
                   </button>
                 </div>
 
                 {/* YES / NO buttons */}
-                <div className="flex gap-6 w-full justify-center max-w-md">
+                <div className="flex gap-3 sm:gap-6 md:gap-6 w-full justify-center max-w-md">
                   <button
                     onClick={() => handleBinaryAnswer('yes')}
                     disabled={isLocked}
-                    className={`flex-1 h-32 rounded-2xl border-2 text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex-1 h-24 sm:h-28 md:h-32 rounded-2xl border-2 text-xl sm:text-2xl md:text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
                       selectedAnswer === null
                         ? 'border-border bg-card hover:border-green-500 hover:bg-green-500/10 hover:scale-105 active:scale-95 text-foreground'
                         : selectedAnswer === 'yes'
@@ -601,7 +601,7 @@ export default function SoundPop({}: SoundPopProps) {
                             : 'border-border bg-card opacity-50 text-foreground'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 sm:gap-2 md:gap-2">
                       {getOptionIcon('yes')}
                       <span>YES</span>
                     </span>
@@ -609,7 +609,7 @@ export default function SoundPop({}: SoundPopProps) {
                   <button
                     onClick={() => handleBinaryAnswer('no')}
                     disabled={isLocked}
-                    className={`flex-1 h-32 rounded-2xl border-2 text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex-1 h-24 sm:h-28 md:h-32 rounded-2xl border-2 text-xl sm:text-2xl md:text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
                       selectedAnswer === null
                         ? 'border-border bg-card hover:border-red-500 hover:bg-red-500/10 hover:scale-105 active:scale-95 text-foreground'
                         : selectedAnswer === 'no'
@@ -621,7 +621,7 @@ export default function SoundPop({}: SoundPopProps) {
                             : 'border-border bg-card opacity-50 text-foreground'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 sm:gap-2 md:gap-2">
                       {getOptionIcon('no')}
                       <span>NO</span>
                     </span>
@@ -631,19 +631,19 @@ export default function SoundPop({}: SoundPopProps) {
             ) : mechanic === 'binary-single' ? (
               <div className="flex flex-col items-center w-full max-w-md">
                 {currentQuestion.word && (
-                  <div className="flex flex-col items-center mb-8 w-full">
+                  <div className="flex flex-col items-center mb-6 sm:mb-8 md:mb-8 w-full">
                     <button
                       onClick={playSound}
                       disabled={isTransitioning || isPlaying}
-                      className={`px-12 py-6 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[6rem] min-w-[16rem]`}
+                      className={`px-10 sm:px-12 md:px-12 py-5 sm:py-6 md:py-6 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-5 sm:gap-6 md:gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[5rem] sm:min-h-[6rem] md:min-h-[6rem] min-w-[12rem] sm:min-w-[14rem] md:min-w-[16rem]`}
                     >
-                      <div className="relative flex items-center justify-center w-full min-w-[12rem] min-h-[3.5rem]">
+                      <div className="relative flex items-center justify-center w-full min-w-[10rem] sm:min-w-[12rem] md:min-w-[12rem] min-h-[3rem] sm:min-h-[3.5rem] md:min-h-[3.5rem]">
                         <div
                           className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                             isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                           }`}
                         >
-                          <h1 className="text-4xl md:text-5xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
+                          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
                             {currentQuestion.word}
                           </h1>
                         </div>
@@ -655,21 +655,21 @@ export default function SoundPop({}: SoundPopProps) {
                           <AudioWaveMask variant="option" />
                         </div>
                       </div>
-                      <div className="w-10 h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
-                        <Music className="w-5 h-5" />
+                      <div className="w-8 sm:w-10 md:w-10 h-8 sm:h-10 md:h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
+                        <Music className="w-4 sm:w-5 md:w-5" />
                       </div>
                     </button>
-                    <p className="text-muted-foreground mt-4 text-sm font-sans tracking-wide">
+                    <p className="text-xs sm:text-sm mt-3 sm:mt-4 text-muted-foreground font-sans tracking-wide">
                       Listen carefully and choose your answer.
                     </p>
                   </div>
                 )}
 
-                <div className="flex gap-6 w-full justify-center">
+                <div className="flex gap-3 sm:gap-6 md:gap-6 w-full justify-center">
                   <button
                     onClick={() => handleBinaryAnswer('yes')}
                     disabled={isLocked}
-                    className={`flex-1 h-32 rounded-2xl border-2 text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex-1 h-24 sm:h-28 md:h-32 rounded-2xl border-2 text-xl sm:text-2xl md:text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
                       selectedAnswer === null
                         ? 'border-border bg-card hover:border-green-500 hover:bg-green-500/10 hover:scale-105 active:scale-95 text-foreground'
                         : selectedAnswer === 'yes'
@@ -681,7 +681,7 @@ export default function SoundPop({}: SoundPopProps) {
                             : 'border-border bg-card opacity-50 text-foreground'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 sm:gap-2 md:gap-2">
                       {getOptionIcon('yes')}
                       <span>YES</span>
                     </span>
@@ -689,7 +689,7 @@ export default function SoundPop({}: SoundPopProps) {
                   <button
                     onClick={() => handleBinaryAnswer('no')}
                     disabled={isLocked}
-                    className={`flex-1 h-32 rounded-2xl border-2 text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`flex-1 h-24 sm:h-28 md:h-32 rounded-2xl border-2 text-xl sm:text-2xl md:text-2xl font-bold transition-all duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed ${
                       selectedAnswer === null
                         ? 'border-border bg-card hover:border-red-500 hover:bg-red-500/10 hover:scale-105 active:scale-95 text-foreground'
                         : selectedAnswer === 'no'
@@ -701,7 +701,7 @@ export default function SoundPop({}: SoundPopProps) {
                             : 'border-border bg-card opacity-50 text-foreground'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 sm:gap-2 md:gap-2">
                       {getOptionIcon('no')}
                       <span>NO</span>
                     </span>
@@ -710,8 +710,8 @@ export default function SoundPop({}: SoundPopProps) {
               </div>
             ) : (mechanic === 'select-all' || mechanic === 'multi-select') ? (
               <div className="flex flex-col items-center w-full max-w-4xl">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 w-full mb-8">
-                  {currentQuestion.options?.map((option: any, idx: number) => {
+              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 md:gap-6 w-full mb-6 sm:mb-8 md:mb-8">
+                {currentQuestion.options?.map((option: any, idx: number) => {
                     const optionLabel = typeof option === 'string' ? option : option.label;
                     const optionIcon = typeof option === 'string' ? undefined : option.icon;
                     const Icon = getIcon(optionIcon, optionLabel);
@@ -740,7 +740,7 @@ export default function SoundPop({}: SoundPopProps) {
                         key={idx}
                         onClick={() => toggleSelection(optionLabel)}
                         disabled={isLocked}
-                        className={`p-8 rounded-2xl border-2 transition-all duration-300 flex flex-col items-center relative disabled:cursor-not-allowed ${cardStyles}`}
+                        className={`p-4 sm:p-8 md:p-8 rounded-2xl border-2 transition-all duration-300 flex flex-col items-center relative disabled:cursor-not-allowed ${cardStyles}`}
                       >
                         <button
                           onClick={(e) => {
@@ -748,19 +748,19 @@ export default function SoundPop({}: SoundPopProps) {
                             playIndianAudio(optionLabel, `option-${idx}`, optionLabel, 'word');
                           }}
                           disabled={isTransitioning || isPlaying}
-                          className="absolute top-4 right-4 p-2 rounded-full hover:bg-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="absolute top-3 sm:top-4 md:top-4 right-3 sm:right-4 md:right-4 p-2 rounded-full hover:bg-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           aria-label="Listen to word"
                         >
-                          <Volume2 className="w-5 h-5 text-muted-foreground hover:text-primary" />
+                          <Volume2 className="w-4 sm:w-5 md:w-5 h-4 sm:h-5 md:h-5 text-muted-foreground hover:text-primary" />
                         </button>
-                        <div className={`w-20 h-20 mx-auto mb-4 rounded-2xl flex items-center justify-center ${
+                        <div className={`w-14 sm:w-20 md:w-20 h-14 sm:h-20 md:h-20 mx-auto mb-2 sm:mb-4 md:mb-4 rounded-2xl flex items-center justify-center ${
                           (selectedAnswer !== null && isOptionCorrect) || (selectedAnswer === null && isSelected)
                             ? 'bg-primary/20 text-primary'
                             : 'bg-primary/10 text-primary'
                         }`}>
-                          <Icon className="w-12 h-12" />
+                          <Icon className="w-8 sm:w-12 md:w-12 h-8 sm:h-12 md:h-12" />
                         </div>
-                        <h3 className="font-bold text-center text-xl uppercase flex items-center gap-2 justify-center">
+                        <h3 className="font-bold text-center text-sm sm:text-xl md:text-xl uppercase flex items-center gap-1 sm:gap-2 md:gap-2 justify-center">
                           <span>{isQuestionRevealed ? optionLabel : '???'}</span>
                         </h3>
                       </button>
@@ -771,7 +771,7 @@ export default function SoundPop({}: SoundPopProps) {
                 <button
                   onClick={evaluateMultiSelect}
                   disabled={selectedAnswers.length === 0 || selectedAnswer !== null || isTransitioning || isPlaying}
-                  className={`px-12 py-5 rounded-2xl font-bold text-xl text-white shadow-xl transition-all duration-300 ${
+                  className={`px-10 sm:px-12 md:px-12 py-4 sm:py-5 md:py-5 rounded-2xl font-bold text-base sm:text-xl md:text-xl text-white shadow-xl transition-all duration-300 ${
                     selectedAnswers.length === 0 || selectedAnswer !== null || isTransitioning || isPlaying
                       ? 'bg-muted border border-border text-muted-foreground cursor-not-allowed opacity-50'
                       : 'bg-[#FF6347] hover:bg-[#FF6347]/90 hover:scale-105 active:scale-95'
@@ -781,7 +781,7 @@ export default function SoundPop({}: SoundPopProps) {
                 </button>
               </div>
             ) : (mechanic as string) === 'position' ? (
-              <div className="flex flex-col sm:flex-row gap-6 w-full max-w-3xl justify-center">
+              <div className="flex flex-col sm:flex-row gap-3 sm:gap-6 md:gap-6 w-full max-w-2xl sm:max-w-2xl md:max-w-3xl justify-center">
                 {(['START', 'MIDDLE', 'END'] as const).map((pos) => {
                   const label = pos === 'START' ? 'BEGINNING' : pos;
                   const isSelected = selectedAnswer === pos;
@@ -807,7 +807,7 @@ export default function SoundPop({}: SoundPopProps) {
                       key={pos}
                       onClick={() => evaluatePosition(pos)}
                       disabled={isLocked}
-                      className={`flex-1 p-8 rounded-[2rem] border-2 font-bold text-2xl transition-all duration-300 flex items-center justify-center shadow-lg ${cardStyles}`}
+                      className={`flex-1 p-4 sm:p-8 md:p-8 rounded-[2rem] border-2 font-bold text-base sm:text-2xl md:text-2xl transition-all duration-300 flex items-center justify-center shadow-lg ${cardStyles}`}
                     >
                       {label}
                     </button>
@@ -815,8 +815,8 @@ export default function SoundPop({}: SoundPopProps) {
                 })}
               </div>
             ) : (
-              <div className="flex flex-col items-center w-full max-w-4xl">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 w-full mb-8">
+              <div className="flex flex-col items-center w-full max-w-2xl sm:max-w-2xl md:max-w-4xl">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 md:gap-6 w-full mb-6 sm:mb-8 md:mb-8">
                   {currentQuestion.options?.map((option: any, idx: number) => {
                     const optionLabel = typeof option === 'string' ? option : option.label;
                     const optionIcon = typeof option === 'string' ? undefined : option.icon;
@@ -846,7 +846,7 @@ export default function SoundPop({}: SoundPopProps) {
                         key={idx}
                         onClick={() => handleSelection(optionLabel)}
                         disabled={isTransitioning || feedbackStatus !== null}
-                        className={`p-8 rounded-2xl border-2 transition-all duration-300 flex flex-col items-center relative disabled:cursor-not-allowed ${cardStyles}`}
+                        className={`p-4 sm:p-8 md:p-8 rounded-2xl border-2 transition-all duration-300 flex flex-col items-center relative disabled:cursor-not-allowed ${cardStyles}`}
                       >
                         <button
                           onClick={(e) => {
@@ -854,19 +854,19 @@ export default function SoundPop({}: SoundPopProps) {
                             playIndianAudio(optionLabel, `option-${idx}`, optionLabel, 'word');
                           }}
                           disabled={isTransitioning || isPlaying}
-                          className="absolute top-4 right-4 p-2 rounded-full hover:bg-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="absolute top-3 sm:top-4 md:top-4 right-3 sm:right-4 md:right-4 p-2 rounded-full hover:bg-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           aria-label="Listen to word"
                         >
-                          <Volume2 className="w-5 h-5 text-muted-foreground hover:text-primary" />
+                          <Volume2 className="w-4 sm:w-5 md:w-5 h-4 sm:h-5 md:h-5 text-muted-foreground hover:text-primary" />
                         </button>
-                        <div className={`w-20 h-20 mx-auto mb-4 rounded-2xl flex items-center justify-center ${
+                        <div className={`w-14 sm:w-20 md:w-20 h-14 sm:h-20 md:h-20 mx-auto mb-2 sm:mb-4 md:mb-4 rounded-2xl flex items-center justify-center ${
                           (isTransitioning && selectedAnswer !== null && isOptionCorrect) || (!isTransitioning && isSelected)
                             ? 'bg-primary/20 text-primary'
                             : 'bg-primary/10 text-primary'
                         }`}>
-                          <Icon className="w-12 h-12" />
+                          <Icon className="w-8 sm:w-12 md:w-12 h-8 sm:h-12 md:h-12" />
                         </div>
-                        <h3 className="font-bold text-center text-xl uppercase flex items-center gap-2 justify-center">
+                        <h3 className="font-bold text-center text-sm sm:text-xl md:text-xl uppercase flex items-center gap-1 sm:gap-2 md:gap-2 justify-center">
                           <span>{isQuestionRevealed ? optionLabel : '???'}</span>
                         </h3>
                       </button>
@@ -877,7 +877,7 @@ export default function SoundPop({}: SoundPopProps) {
                 <button
                   onClick={handleSubmit}
                   disabled={!selectedAnswer || isTransitioning || feedbackStatus !== null}
-                  className={`px-12 py-5 rounded-2xl font-bold text-xl text-white shadow-xl transition-all duration-300 ${
+                  className={`px-10 sm:px-12 md:px-12 py-4 sm:py-5 md:py-5 rounded-2xl font-bold text-base sm:text-xl md:text-xl text-white shadow-xl transition-all duration-300 ${
                     !selectedAnswer || isTransitioning || feedbackStatus !== null
                       ? 'bg-muted border border-border text-muted-foreground cursor-not-allowed opacity-50'
                       : 'bg-[#FF6347] hover:bg-[#FF6347]/90 hover:scale-105 active:scale-95'

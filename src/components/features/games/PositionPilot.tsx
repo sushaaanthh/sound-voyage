@@ -281,7 +281,7 @@ export default function PositionPilot() {
       </div>
 
       {/* Game Content */}
-      <div className="flex-1 max-w-5xl w-full mx-auto px-8 py-12 flex flex-col items-center justify-center">
+      <div className="flex-1 max-w-2xl sm:max-w-2xl md:max-w-5xl w-full mx-auto px-4 sm:px-4 md:px-8 py-8 sm:py-8 md:py-12 flex flex-col items-center justify-center">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentQuestionIndex}
@@ -292,14 +292,14 @@ export default function PositionPilot() {
             className="w-full flex flex-col items-center"
           >
             {/* Instruction Title */}
-            <div className="relative flex items-center justify-center w-full min-h-[6rem] max-w-4xl mx-auto px-4 mt-4 mb-4">
+            <div className="relative flex items-center justify-center w-full min-h-[5rem] sm:min-h-[5rem] md:min-h-[6rem] max-w-3xl mx-auto px-4 mt-4 sm:mt-4 md:mt-4 mb-4 sm:mb-4 md:mb-4">
               {/* Text Container: Add w-full and inset-0 so it doesn't collapse */}
               <div
                 className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                   isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                <h2 className="text-2xl md:text-3xl font-bold text-center font-google-sans text-foreground leading-relaxed px-12">
+                <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-center font-google-sans text-foreground leading-relaxed px-6 sm:px-6 md:px-12">
                   Where do you hear the <PhonemeText phoneme={currentQuestion.visiblePhoneticNotation} word={currentQuestion.word} spokenCue={currentQuestion.spokenPronunciationCue} /> sound?
                 </h2>
               </div>
@@ -336,15 +336,15 @@ export default function PositionPilot() {
               <button
                 onClick={playSound}
                 disabled={isTransitioning || isPlaying}
-                className={`px-12 py-6 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[6rem] min-w-[16rem]`}
+                className={`px-10 sm:px-12 md:px-12 py-5 sm:py-6 md:py-6 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-5 sm:gap-6 md:gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[5rem] sm:min-h-[6rem] md:min-h-[6rem] min-w-[12rem] sm:min-w-[14rem] md:min-w-[16rem]`}
               >
-                <div className="relative flex items-center justify-center w-full min-w-[12rem] min-h-[3.5rem]">
+                <div className="relative flex items-center justify-center w-full min-w-[10rem] sm:min-w-[12rem] md:min-w-[12rem] min-h-[3rem] sm:min-h-[3.5rem] md:min-h-[3.5rem]">
                   <div
                     className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                       isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                     }`}
                   >
-                    <h1 className="text-4xl md:text-5xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
+                    <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-wide uppercase text-foreground font-google-sans text-center">
                       {currentQuestion.word}
                     </h1>
                   </div>
@@ -356,8 +356,8 @@ export default function PositionPilot() {
                     <AudioWaveMask variant="option" />
                   </div>
                 </div>
-                <div className="w-10 h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
-                  <Music className="w-5 h-5" />
+                <div className="w-8 sm:w-10 md:w-10 h-8 sm:h-10 md:h-10 rounded-full bg-white dark:bg-muted shadow-md flex items-center justify-center text-primary transition-transform duration-300 shrink-0">
+                  <Music className="w-4 sm:w-5 md:w-5 h-4 sm:h-5 md:h-5" />
                 </div>
               </button>
               <p className="text-muted-foreground mt-4 text-sm font-sans tracking-wide text-center">
@@ -370,7 +370,7 @@ export default function PositionPilot() {
             </p>
 
             {/* Choice buttons */}
-            <div className="grid grid-cols-3 gap-4 md:gap-6 w-full max-w-3xl mt-10">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 md:gap-6 w-full max-w-2xl sm:max-w-2xl md:max-w-3xl mt-8 sm:mt-10 md:mt-10">
               {CHOICES.map((choice) => {
                 const isSelected = selectedAnswer === choice.value;
                 const isCorrect = choice.value === currentQuestion.position;
@@ -394,7 +394,7 @@ export default function PositionPilot() {
                     key={choice.value}
                     onClick={() => handleChoiceSelect(choice.value)}
                     disabled={isLocked}
-                    className={`py-8 rounded-[2rem] border-2 text-base md:text-xl font-extrabold font-google-sans transition-all duration-300 flex items-center justify-center gap-3 shadow-md disabled:cursor-not-allowed ${buttonStyle}`}
+                    className={`py-6 sm:py-8 md:py-8 rounded-[2rem] border-2 text-base sm:text-base md:text-xl font-extrabold font-google-sans transition-all duration-300 flex items-center justify-center gap-2 sm:gap-3 md:gap-3 shadow-md disabled:cursor-not-allowed ${buttonStyle}`}
                   >
                     {getOptionIcon(choice.label)}
                     <span>{choice.label}</span>

@@ -75,6 +75,7 @@ export const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   pl: 'pluh',
   cr: 'kruh',
   fi: 'fih',
+  vi: 'vee',
   ae: 'aah',
   a: 'aah',
   i: 'ih',

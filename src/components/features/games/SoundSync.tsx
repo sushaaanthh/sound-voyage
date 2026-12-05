@@ -407,7 +407,7 @@ export default function SoundSync() {
             </div>
 
             {/* Cards Grid */}
-            <div className={`grid ${getGridColsClass()} gap-4 w-full max-w-4xl mb-6`}>
+            <div className={`grid ${getGridColsClass()} gap-2 sm:gap-3 md:gap-4 w-full max-w-xs sm:max-w-xs md:max-w-4xl mb-6`}>
               {cards.map((card, idx) => {
                 const isRevealed = card.isFlipped || card.isMatched;
 
@@ -416,7 +416,7 @@ export default function SoundSync() {
                     key={card.id}
                     onClick={() => handleCardClick(idx)}
                     disabled={isTransitioning}
-                    className={`aspect-square rounded-[1.5rem] border-2 flex flex-col items-center justify-center p-2 relative shadow-md transition-all duration-300 ${
+                    className={`aspect-square rounded-[1.5rem] border-2 flex flex-col items-center justify-center p-1 sm:p-1 md:p-2 relative shadow-md transition-all duration-300 ${
                       card.isMatched
                         ? 'border-green-500 bg-green-500/10 text-green-600 dark:text-green-400 opacity-80 cursor-default'
                         : card.isFlipped
@@ -429,11 +429,11 @@ export default function SoundSync() {
                     {isRevealed ? (
                       <div className="flex flex-col items-center justify-center w-full h-full text-center relative p-1">
                         {/* Dynamic Lucide Icon */}
-                        <div className="text-primary mb-1.5 flex items-center justify-center">
+                        <div className="text-primary mb-1 sm:mb-1.5 md:mb-1.5 flex items-center justify-center">
                           {getOptionIcon(card.word)}
                         </div>
                         {/* Word Label */}
-                        <h4 className="font-extrabold uppercase text-xs sm:text-sm md:text-base tracking-wide select-none leading-tight break-all">
+                        <h4 className="font-extrabold uppercase text-xs sm:text-xs md:text-sm tracking-wide select-none leading-tight break-all">
                           {card.word}
                         </h4>
                         {/* Embedded Audio Playback Trigger */}
@@ -445,12 +445,12 @@ export default function SoundSync() {
                           className="absolute bottom-1 right-1 p-1 rounded-full bg-background/50 hover:bg-background shadow-sm text-[#FF6347] transition-all cursor-pointer z-10"
                           title="Speak word"
                         >
-                          <Volume2 className="w-3.5 h-3.5" />
+                          <Volume2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 md:w-3.5 md:h-3.5" />
                         </div>
                       </div>
                     ) : (
                       <div className="flex flex-col items-center justify-center">
-                        <span className="text-2xl sm:text-3xl font-black text-[#FF6347]/80">?</span>
+                        <span className="text-xl sm:text-2xl md:text-2xl font-black text-[#FF6347]/80">?</span>
                       </div>
                     )}
                   </motion.button>
