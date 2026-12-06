@@ -25,7 +25,7 @@ export const PHONEME_AUDIO_MAP: Record<string, string> = {
   '/v/': 'v',
   '/θ/': 'th',
   '/ð/': 'dh',
-  '/ʃ/': 'shh',
+  '/ʃ/': 'sha',
   '/ʒ/': 'zha',
   '/tʃ/': 'ch',
   '/dʒ/': 'j',
@@ -148,7 +148,7 @@ export const PHONEME_AUDIO_MAP: Record<string, string> = {
   '/ts/': 'ts',
 
   // Additional ASCII / app-specific phoneme representations used in games
-  '/sh/': 'shh',
+  '/sh/': 'sha',
   '/ch/': 'ch',
   '/th/': 'th',
   '/ee/': 'yee',

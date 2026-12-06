@@ -114,14 +114,14 @@ test('isSafeAvatarUrl blocks XSS and insecure schemes while allowing HTTPS and l
 test('audioUtils maps Sound Pop phonemes to spoken SSML cues without letter names', () => {
   assert.equal(getSpokenPhonemeSSML('/b/'), '<sub alias="buh">b</sub>');
   assert.equal(getSpokenPhonemeSSML('/k/'), '<sub alias="kuh">k</sub>');
-  assert.equal(getSpokenPhonemeSSML('/m/'), '<sub alias="mmm">m</sub>');
-  assert.equal(getSpokenPhonemeSSML('/s/'), '<sub alias="sss">s</sub>');
-  assert.equal(getSpokenPhonemeSSML('/f/'), '<sub alias="fff">f</sub>');
-  assert.equal(getSpokenPhonemeSSML('/sh/'), '<sub alias="shh">sh</sub>');
+  assert.equal(getSpokenPhonemeSSML('/m/'), '<sub alias="ma">m</sub>');
+  assert.equal(getSpokenPhonemeSSML('/s/'), '<sub alias="sa">s</sub>');
+  assert.equal(getSpokenPhonemeSSML('/f/'), '<sub alias="fa">f</sub>');
+  assert.equal(getSpokenPhonemeSSML('/sh/'), '<sub alias="sha">sh</sub>');
   assert.equal(getSpokenPhonemeSSML('/a/'), '<sub alias="aah">a</sub>');
   assert.equal(
     formatQuestionForTTS(1, { targetSound: '/sh/' }, '/sh/'),
-    'Does the word contain the <break time="200ms"/><sub alias="shh">sh</sub><break time="200ms"/> sound?'
+    'Does the word contain the <break time="200ms"/><sub alias="sha">sh</sub><break time="200ms"/> sound?'
   );
   assert.equal(
     formatQuestionForTTS(3, { targetSound: '/k/' }, '/k/'),
@@ -219,13 +219,13 @@ test('game datasets maintain valid non-empty level configurations', () => {
 test('Position Pilot maps target sounds to readable pronunciation cues without letter names', () => {
   assert.equal(getPositionPilotPronunciationCue('d', 'DOLL'), 'Duh');
   assert.equal(getPositionPilotPronunciationCue('p', 'PINE'), 'Puh');
-  assert.equal(getPositionPilotPronunciationCue('m', 'MASK'), 'Mmm');
-  assert.equal(getPositionPilotPronunciationCue('s', 'SNAKE'), 'Sss');
-  assert.equal(getPositionPilotPronunciationCue('f', 'FAST'), 'Fff');
-  assert.equal(getPositionPilotPronunciationCue('l', 'FILL'), 'Lll');
-  assert.equal(getPositionPilotPronunciationCue('n', 'NET'), 'Nnn');
-  assert.equal(getPositionPilotPronunciationCue('sh', 'SHY'), 'Shh');
-  assert.equal(getPositionPilotPronunciationCue('ch', 'CHIME'), 'Chuh');
+  assert.equal(getPositionPilotPronunciationCue('m', 'MASK'), 'Ma');
+  assert.equal(getPositionPilotPronunciationCue('s', 'SNAKE'), 'Sa');
+  assert.equal(getPositionPilotPronunciationCue('f', 'FAST'), 'Fa');
+  assert.equal(getPositionPilotPronunciationCue('l', 'FILL'), 'La');
+  assert.equal(getPositionPilotPronunciationCue('n', 'NET'), 'Na');
+  assert.equal(getPositionPilotPronunciationCue('sh', 'SHY'), 'Sha');
+  assert.equal(getPositionPilotPronunciationCue('ch', 'CHIME'), 'Cha');
   assert.equal(getPositionPilotPronunciationCue('r', 'RED'), 'Ruh');
   assert.equal(getPositionPilotPronunciationCue('ai', 'AIM'), 'Ay');
   assert.equal(getPositionPilotPronunciationCue('/aɪ/', 'TIME'), 'Eye');
@@ -253,12 +253,12 @@ test('Position Pilot maps target sounds to readable pronunciation cues without l
     'Where do you hear the eye sound?'
   );
   assert.equal(
-    formatPositionPilotTTSSSML('Shh'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?'
+    formatPositionPilotTTSSSML('Sha'),
+    'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">sha</phoneme> sound?'
   );
   assert.equal(
-    formatPositionPilotTTSSSML('Chuh'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="tʃ">chuh</phoneme> sound?'
+    formatPositionPilotTTSSSML('Cha'),
+    'Where do you hear the <phoneme alphabet="ipa" ph="tʃ">cha</phoneme> sound?'
   );
   assert.equal(
     formatPositionPilotTTSSSML('Duh'),
@@ -290,10 +290,10 @@ test('Position Pilot dataset preserves all 10 levels, 266 questions, word lists,
       assert.equal(q.spokenQuestionText, `Where do you hear the ${q.spokenPronunciationCue.toLowerCase()} sound?`);
       assert.ok(q.spokenTTSSSML && q.spokenTTSSSML.length > 0);
       if (q.targetSound === 'sh') {
-        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="ʃ">shh</phoneme>'));
+        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="ʃ">sha</phoneme>'));
       }
       if (q.targetSound === 'ch') {
-        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="tʃ">chuh</phoneme>'));
+        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="tʃ">cha</phoneme>'));
       }
       // Cache compatibility: ensure new spoken text differs from legacy raw-phoneme prompt
       assert.notEqual(
@@ -314,7 +314,7 @@ test('Position Pilot dataset preserves all 10 levels, 266 questions, word lists,
   assert.equal(positionPilotData[1].questions[3].word, 'PLANE');
   assert.equal(positionPilotData[1].questions[3].spokenPronunciationCue, 'Ay');
 
-  assert.equal(positionPilotData[2].questions.every((q) => q.targetSound === 'sh' && q.spokenPronunciationCue === 'Shh'), true);
+  assert.equal(positionPilotData[2].questions.every((q) => q.targetSound === 'sh' && q.spokenPronunciationCue === 'Sha'), true);
 
   assert.equal(positionPilotData[7].questions[0].word, 'AIM');
   assert.equal(positionPilotData[7].questions[0].visiblePhoneticNotation, '/ai/');
