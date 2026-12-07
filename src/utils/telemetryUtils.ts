@@ -63,7 +63,7 @@ export async function submitGameSession(params: GameSessionParams) {
     const clampedTotalQuestions = Math.max(1, Math.floor(Number(params.totalQuestions) || 1));
     const sanitizedTimeTaken = String(params.timeTaken ?? '00:00').slice(0, 32);
 
-    const { error: insertError } = await supabase.from('game_sessions').insert([
+    let { error: insertError } = await supabase.from('game_sessions').insert([
       {
         progressor_id: params.progressorId,
         game_id: params.gameId,
@@ -74,6 +74,22 @@ export async function submitGameSession(params: GameSessionParams) {
         time_taken: sanitizedTimeTaken
       }
     ]);
+
+    // Backward compatibility: if DB RLS still only allows legacy 'position-pilot', persist under the legacy ID cleanly
+    if (insertError?.code === '42501' && params.gameId === 'sound-pilot') {
+      const retry = await supabase.from('game_sessions').insert([
+        {
+          progressor_id: params.progressorId,
+          game_id: 'position-pilot',
+          level: levelNum,
+          score: clampedScore,
+          total_questions: clampedTotalQuestions,
+          accuracy: clampedAccuracy,
+          time_taken: sanitizedTimeTaken
+        }
+      ]);
+      insertError = retry.error;
+    }
 
     if (insertError) {
       console.error('Failed to save game session telemetry:', insertError.message);
@@ -86,13 +102,25 @@ export async function submitGameSession(params: GameSessionParams) {
     }
 
     if (clampedAccuracy > 70) {
-      const primaryKey = `${params.gameId}-${levelNum}`;
+      let primaryKey = `${params.gameId}-${levelNum}`;
 
       let alternateKey = '';
       if (params.gameId === 'sound-sync') {
         alternateKey = `sound-synk-${levelNum}`;
       } else if (params.gameId === 'sound-synk') {
         alternateKey = `sound-sync-${levelNum}`;
+      } else if (params.gameId === 'sound-pilot') {
+        const legacyKey = `position-pilot-${levelNum}`;
+        if (levelNum >= 3 && !currentAssigned.includes(primaryKey) && currentAssigned.includes(legacyKey)) {
+          primaryKey = legacyKey;
+        } else if (levelNum < 3) {
+          alternateKey = legacyKey;
+        }
+      } else if (params.gameId === 'position-pilot') {
+        const canonicalKey = `sound-pilot-${levelNum}`;
+        if (levelNum < 3 || currentAssigned.includes(canonicalKey)) {
+          alternateKey = canonicalKey;
+        }
       }
 
       const nextCompleted = [...currentCompleted];

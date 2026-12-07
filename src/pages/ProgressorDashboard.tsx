@@ -2,10 +2,16 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
 import { LogOut, Lock, Target, Map as MapIcon, Route, Shuffle, PackageSearch, LucideIcon, Bell, User, Award, X } from 'lucide-react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
-import { isLevelUnlockedForProgressor } from '@/lib/security';
+import {
+  isLevelUnlockedForProgressor,
+  clearVoyageSessionStorage,
+  isSafeAvatarUrl,
+  isValidGameId,
+  normalizeGameId,
+  hasLevelKey,
+} from '@/lib/security';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage, isSafeAvatarUrl, isValidGameId } from '@/lib/security';
 import { recordSecurityEvent } from '@/lib/monitoring';
 import { syncExistingPushSubscription } from '@/lib/pushNotifications';
 import { toast } from 'sonner';
@@ -30,8 +36,8 @@ const GAMES: Game[] = [
     color: 'from-red-400 to-pink-500',
   },
   {
-    id: 'position-pilot',
-    name: 'Position Pilot',
+    id: 'sound-pilot',
+    name: 'Sound Pilot',
     icon: MapIcon,
     description: 'Find where sounds appear in words',
     color: 'from-blue-400 to-indigo-500',
@@ -108,6 +114,10 @@ export default function ProgressorDashboard() {
         if (routeGameId) {
           if (routeGameId === 'phoneme-pop') {
             navigate('/sound-pop/levels', { replace: true });
+            return;
+          }
+          if (routeGameId === 'position-pilot') {
+            navigate('/sound-pilot/levels', { replace: true });
             return;
           }
           if (!GAMES.some((g) => g.id === routeGameId)) {
@@ -322,7 +332,8 @@ export default function ProgressorDashboard() {
       setNotifications(() => {
         return safeAssignedLevels.map((levelKey, idx) => {
           const lastDashIndex = levelKey.lastIndexOf('-');
-          const gameId = levelKey.substring(0, lastDashIndex);
+          const rawGameId = levelKey.substring(0, lastDashIndex);
+          const gameId = normalizeGameId(rawGameId);
           const levelNum = levelKey.substring(lastDashIndex + 1);
           const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
           const text = `New assignment: ${gameName} - Level ${levelNum}`;
@@ -472,7 +483,7 @@ export default function ProgressorDashboard() {
                       ) : (
                         <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 md:block md:space-y-3">
                           {earnedBadges.map((badgeId) => {
-                            const gameId = badgeId.replace('-master', '');
+                            const gameId = normalizeGameId(badgeId.replace('-master', ''));
                             const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
                             return (
                               <div
@@ -633,9 +644,9 @@ export default function ProgressorDashboard() {
               <h3 className="mb-4 sm:mb-6 text-base sm:text-lg font-bold text-foreground">Select a Level</h3>
               <div className="grid grid-cols-5 md:grid-cols-10 gap-2 sm:gap-4">
                 {Array.from({ length: 10 }, (_, i) => i + 1).map((level) => {
-                  const isAssigned = safeAssignedLevels.includes(`${selectedGame}-${level}`);
+                  const isAssigned = hasLevelKey(safeAssignedLevels, selectedGame, level);
                   const isUnlocked = isLevelUnlocked(selectedGame, level);
-                  const isCompleted = safeCompletedLevels.includes(`${selectedGame}-${level}`);
+                  const isCompleted = hasLevelKey(safeCompletedLevels, selectedGame, level);
 
                   const levelButton = (
                     <button

@@ -11,6 +11,7 @@ const SESSION_STORAGE_KEYS = [
 export const ALLOWED_GAME_IDS = [
   'sound-pop',
   'phoneme-pop',
+  'sound-pilot',
   'position-pilot',
   'sound-trail',
   'sound-synk',
@@ -51,12 +52,38 @@ export function isValidEmail(email: string): boolean {
 const GAME_MAX_LEVELS: Record<string, number> = {
   'sound-pop': 10,
   'phoneme-pop': 10,
+  'sound-pilot': 10,
   'position-pilot': 10,
   'sound-trail': 10,
   'sound-synk': 10,
   'sound-sync': 10,
   'sound-sorter': 10,
 };
+
+export function normalizeGameId(gameId: string): string {
+  if (gameId === 'phoneme-pop') return 'sound-pop';
+  if (gameId === 'position-pilot') return 'sound-pilot';
+  if (gameId === 'sound-sync') return 'sound-synk';
+  return gameId;
+}
+
+export function getGameIdAliases(gameId: string): string[] {
+  const canonical = normalizeGameId(gameId);
+  if (canonical === 'sound-pop') return ['sound-pop', 'phoneme-pop'];
+  if (canonical === 'sound-pilot') return ['sound-pilot', 'position-pilot'];
+  if (canonical === 'sound-synk') return ['sound-synk', 'sound-sync'];
+  return [gameId];
+}
+
+export function hasLevelKey(keys: readonly string[], gameId: string, level: number): boolean {
+  const aliases = getGameIdAliases(gameId);
+  return aliases.some((alias) => keys.includes(`${alias}-${level}`));
+}
+
+export function hasBadgeKey(badges: readonly string[], gameId: string): boolean {
+  const aliases = getGameIdAliases(gameId);
+  return aliases.some((alias) => badges.includes(`${alias}-master`));
+}
 
 export function getMaxLevelForGame(gameId: string): number {
   return GAME_MAX_LEVELS[gameId] ?? 10;
@@ -99,12 +126,7 @@ export function isLevelUnlockedForProgressor(
   const safeAssigned = Array.isArray(assignedLevels) ? assignedLevels : [];
 
   const getKeysForLevel = (lvl: number) => {
-    const keys = [`${gameId}-${lvl}`];
-    if (gameId === 'sound-pop') keys.push(`phoneme-pop-${lvl}`);
-    if (gameId === 'phoneme-pop') keys.push(`sound-pop-${lvl}`);
-    if (gameId === 'sound-sync') keys.push(`sound-synk-${lvl}`);
-    if (gameId === 'sound-synk') keys.push(`sound-sync-${lvl}`);
-    return keys;
+    return getGameIdAliases(gameId).map((alias) => `${alias}-${lvl}`);
   };
 
   const currentKeys = getKeysForLevel(levelNum);

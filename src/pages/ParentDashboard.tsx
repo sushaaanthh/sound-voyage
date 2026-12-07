@@ -4,7 +4,7 @@ import { LogOut, Clock, TrendingUp, MessageSquare, Star, Award, Target, Calendar
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage } from '@/lib/security';
+import { clearVoyageSessionStorage, getGameIdAliases, hasBadgeKey, isLevelUnlockedForProgressor, normalizeGameId } from '@/lib/security';
 import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
 import {
   getPushStatus,
@@ -44,7 +44,7 @@ interface Game {
 
 const GAMES: Game[] = [
   { id: 'sound-pop', name: 'Sound Pop' },
-  { id: 'position-pilot', name: 'Position Pilot' },
+  { id: 'sound-pilot', name: 'Sound Pilot' },
   { id: 'sound-trail', name: 'Sound Trail' },
   { id: 'sound-synk', name: 'Sound Synk' },
   { id: 'sound-sorter', name: 'Sound Sorter' },
@@ -229,19 +229,7 @@ export default function ParentDashboard() {
 
   // Level unlock helper logic
   const isLevelUnlocked = (gameId: string, levelNum: number, completedLevels: string[], assignedLevels: string[]) => {
-    const currentLevelKey = `${gameId}-${levelNum}`;
-    const safeCompleted = Array.isArray(completedLevels) ? completedLevels : [];
-    const safeAssigned = Array.isArray(assignedLevels) ? assignedLevels : [];
-    const previousLevelKey = `${gameId}-${levelNum - 1}`;
-
-    if (levelNum === 1) return true;
-
-    if (levelNum === 2) {
-      return safeCompleted.includes(previousLevelKey);
-    }
-
-    // Strict Practitioner Gate for Level 3+
-    return safeAssigned.includes(currentLevelKey);
+    return isLevelUnlockedForProgressor(gameId, levelNum, completedLevels, assignedLevels);
   };
 
   const getHighestUnlockedLevel = (gameId: string, completedLevels: string[], assignedLevels: string[]) => {
@@ -271,11 +259,12 @@ export default function ParentDashboard() {
   // Top game calculation based on average accuracy
   const gameStats: { [gameId: string]: { totalAccuracy: number; count: number } } = {};
   sessions.forEach(s => {
-    if (!gameStats[s.game_id]) {
-      gameStats[s.game_id] = { totalAccuracy: 0, count: 0 };
+    const canonicalId = normalizeGameId(s.game_id);
+    if (!gameStats[canonicalId]) {
+      gameStats[canonicalId] = { totalAccuracy: 0, count: 0 };
     }
-    gameStats[s.game_id].totalAccuracy += s.accuracy;
-    gameStats[s.game_id].count += 1;
+    gameStats[canonicalId].totalAccuracy += s.accuracy;
+    gameStats[canonicalId].count += 1;
   });
   
   let topGameName = 'N/A';
@@ -330,7 +319,8 @@ export default function ParentDashboard() {
 
   // Generate game accuracy chart data
   const gamePerformance = GAMES.map(game => {
-    const gameSessions = sessions.filter(s => s.game_id === game.id);
+    const aliases = getGameIdAliases(game.id);
+    const gameSessions = sessions.filter(s => aliases.includes(s.game_id));
     const avgAccuracy = gameSessions.length > 0
       ? Math.round(gameSessions.reduce((sum, s) => sum + s.accuracy, 0) / gameSessions.length)
       : 0;
@@ -466,7 +456,7 @@ export default function ParentDashboard() {
                 <span className="text-sm font-bold text-yellow-800 dark:text-yellow-300 mr-1">Mastery Badges:</span>
                 <div className="flex items-center gap-2 flex-wrap">
                   {[...selectedChild.earned_badges].reverse().map((badge: string) => {
-                    const badgeGameId = badge.replace('-master', '');
+                    const badgeGameId = normalizeGameId(badge.replace('-master', ''));
                     const badgeGameName = GAMES.find(g => g.id === badgeGameId)?.name || badgeGameId;
                     return (
                       <div key={badge} title={`${badgeGameName} Master`} className="flex items-center gap-1.5 px-3 py-1.5 bg-yellow-400/20 dark:bg-yellow-500/20 rounded-full border border-yellow-300 dark:border-yellow-500/30">
@@ -488,9 +478,14 @@ export default function ParentDashboard() {
               
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 md:gap-4">
                 {GAMES.map(game => {
+                  const aliases = getGameIdAliases(game.id);
                   const highestLvl = getHighestUnlockedLevel(game.id, selectedChild.completed_levels, selectedChild.assigned_levels);
-                  const completedForGame = selectedChild.completed_levels.filter(l => l.startsWith(game.id)).length;
-                  const hasEarnedBadge = selectedChild.earned_badges.includes(`${game.id}-master`);
+                  const completedForGame = new Set(
+                    selectedChild.completed_levels
+                      .filter(l => aliases.some(alias => l.startsWith(`${alias}-`)))
+                      .map(l => l.substring(l.lastIndexOf('-') + 1))
+                  ).size;
+                  const hasEarnedBadge = hasBadgeKey(selectedChild.earned_badges, game.id);
                   
                   return (
                     <div key={game.id} className="relative p-4 sm:p-5 rounded-2xl bg-secondary/20 border border-border/60 flex flex-col justify-between overflow-hidden">
@@ -583,7 +578,7 @@ export default function ParentDashboard() {
               ) : (
                 <div className="space-y-3 sm:space-y-4 max-h-[480px] overflow-y-auto pr-1">
                   {sessions.slice(0, 15).map((session) => {
-                    const gameName = GAMES.find(g => g.id === session.game_id)?.name || session.game_id;
+                    const gameName = GAMES.find(g => g.id === normalizeGameId(session.game_id))?.name || session.game_id;
                     const sessionDate = new Date(session.created_at).toLocaleDateString('en-US', {
                       month: 'short',
                       day: 'numeric',

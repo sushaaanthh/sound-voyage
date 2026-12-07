@@ -112,7 +112,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   up: ArrowUp,
   down: ArrowDown,
 
-  // Position Pilot items
+  // Sound Pilot items
   beginning: ArrowLeft,
   middle: AlignCenter,
   end: ArrowRight,
@@ -562,6 +562,9 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   water: Waves,
   wrench: Wrench,
   yoga: User,
+  candle: Flame,
+  one: Star,
+  won: Star,
   'first sound': ArrowLeft,
   'middle sound': AlignCenter,
   'last sound': ArrowRight,

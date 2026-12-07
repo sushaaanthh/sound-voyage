@@ -6,18 +6,21 @@ import { toast } from 'sonner';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { useGameSession } from '@/context/GameSessionContext';
 import { soundPopData } from '@/data/soundPopData';
-import { positionPilotData } from '@/data/positionPilotData';
+import { soundPilotData } from '@/data/soundPilotData';
 import { soundTrailData } from '@/data/soundTrailData';
 import { soundSyncData } from '@/data/soundSyncData';
+import { hasBadgeKey, normalizeGameId } from '@/lib/security';
 
 // Dynamic max levels per game (derived from data array lengths)
 const GAME_MAX_LEVELS: Record<string, number> = {
   'sound-pop': soundPopData.length,
   'phoneme-pop': soundPopData.length,
-  'position-pilot': positionPilotData.length,
+  'sound-pilot': soundPilotData.length,
+  'position-pilot': soundPilotData.length,
   'sound-trail': soundTrailData.length,
   'sound-synk': soundSyncData.length,
-  'sound-sorter': 10, // Data is inline in SoundSorter.tsx
+  'sound-sync': soundSyncData.length,
+  'sound-sorter': 10,
 };
 
 export default function ResultScreen() {
@@ -52,9 +55,11 @@ export default function ResultScreen() {
   const gameNames: Record<string, string> = {
     'sound-pop': 'Sound Pop',
     'phoneme-pop': 'Sound Pop',
-    'position-pilot': 'Position Pilot',
+    'sound-pilot': 'Sound Pilot',
+    'position-pilot': 'Sound Pilot',
     'sound-trail': 'Sound Trail',
     'sound-synk': 'Sound Synk',
+    'sound-sync': 'Sound Sync',
     'sound-sorter': 'Sound Sorter',
   };
   const gameName = gameNames[gameId] || gameId.replace(/-/g, ' ');
@@ -163,7 +168,7 @@ export default function ResultScreen() {
   }, [accuracy, level]);
 
   const handleContinue = () => {
-    const canonicalGameId = gameId === 'phoneme-pop' ? 'sound-pop' : gameId;
+    const canonicalGameId = normalizeGameId(gameId);
     navigate(`/${canonicalGameId}/levels`);
   };
 
@@ -220,7 +225,7 @@ export default function ResultScreen() {
             <button
               onClick={() => {
                 if (accuracy >= 60) {
-                  const canonicalGameId = gameId === 'phoneme-pop' ? 'sound-pop' : gameId;
+                  const canonicalGameId = normalizeGameId(gameId);
                   navigate(`/${canonicalGameId}/levels`);
                 } else {
                   navigate(`/game/${gameId}/${level}`, {
@@ -274,14 +279,14 @@ export default function ResultScreen() {
             </div>
 
             <h1 className="text-2xl sm:text-2xl md:text-3xl font-extrabold text-foreground mb-2 tracking-tight">
-              {earnedBadges?.includes(`${gameId}-master`) ? 'Simply Awesome!' : 'Voyage Complete!'}
+              {hasBadgeKey(earnedBadges || [], gameId) ? 'Simply Awesome!' : 'Voyage Complete!'}
             </h1>
             <p className="text-yellow-500 font-bold uppercase tracking-wider text-sm mb-4">
               {gameName} Champion
             </p>
 
             <p className="text-muted-foreground mb-6 leading-relaxed">
-              {earnedBadges?.includes(`${gameId}-master`) ? (
+              {hasBadgeKey(earnedBadges || [], gameId) ? (
                 <>You've already mastered this game before, but you just conquered it again! Incredible work.</>
               ) : (
                 <>Amazing job! You have successfully mastered all {GAME_MAX_LEVELS[gameId] || 10} levels of <strong>{gameName}</strong>. You've earned the title of Master Navigator!</>

@@ -3,16 +3,16 @@ import { useNavigate, useParams, useLocation } from 'react-router';
 import { Home, Volume2, Music, Eye } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
-import { PhonemeText } from '@/components/common/PhonemeText';
 import { AudioWaveMask } from '@/components/features/AudioWaveMask';
 import QuitGameModal from '@/components/ui/QuitGameModal';
 import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
-import { positionPilotData, PositionPilotQuestion } from '@/data/positionPilotData';
+import { soundPilotData, SoundPilotQuestion } from '@/data/soundPilotData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
 import {
   playAzureAudio,
-  formatPositionPilotTTSSSML,
+  formatSoundPilotTTSSSML,
+  getSoundPilotSpokenWord,
   type AudioContentType,
 } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
@@ -24,7 +24,7 @@ const CHOICES = [
   { label: 'Last Sound', value: 'END' }
 ] as const;
 
-export default function PositionPilot() {
+export default function SoundPilot() {
   const navigate = useNavigate();
   const { level } = useParams();
   const location = useLocation();
@@ -33,11 +33,11 @@ export default function PositionPilot() {
   const levelStr = level || '1';
   const levelNum = Number(levelStr);
 
-  const [questions, setQuestions] = useState<PositionPilotQuestion[]>([]);
+  const [questions, setQuestions] = useState<SoundPilotQuestion[]>([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  
+
   // Transition lock and clinical tracking states
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [missedWords, setMissedWords] = useState<string[]>([]);
@@ -71,11 +71,11 @@ export default function PositionPilot() {
     // Retrieve previous missed words from Try Again action state
     const prevMissed = location.state?.missedWords || [];
 
-    const levelConfig = positionPilotData.find(l => l.level === levelNum) || positionPilotData[0];
+    const levelConfig = soundPilotData.find(l => l.level === levelNum) || soundPilotData[0];
     const pool = levelConfig.questions;
 
     // Helper to evaluate if a question was previously missed
-    const isMissed = (q: PositionPilotQuestion) => {
+    const isMissed = (q: SoundPilotQuestion) => {
       return prevMissed.includes(q.word);
     };
 
@@ -116,18 +116,12 @@ export default function PositionPilot() {
     try {
       await playAzureAudio(text, false, contentType, { disableBrowserFallback: true });
     } catch (err) {
-      console.error('[PositionPilot] Azure audio playback failed:', err);
+      console.error('[SoundPilot] Azure audio playback failed:', err);
       toast.error('Audio playback failed. Please try again.');
     } finally {
       setIsPlaying(false);
     }
   };
-
-  // Cleanup speech synthesis on unmount
-  useEffect(() => {
-    return () => {
-    };
-  }, []);
 
   if (questions.length === 0) {
     return (
@@ -146,13 +140,13 @@ export default function PositionPilot() {
     if (!currentQuestion) return '';
     return (
       currentQuestion.spokenTTSSSML ||
-      formatPositionPilotTTSSSML(currentQuestion.spokenPronunciationCue)
+      formatSoundPilotTTSSSML(currentQuestion.spokenPronunciationCue)
     );
   };
 
   const playSound = () => {
     if (!currentQuestion || isTransitioning) return;
-    playIndianAudio(currentQuestion.word.toLowerCase(), 'word');
+    playIndianAudio(getSoundPilotSpokenWord(currentQuestion.word), 'word');
   };
 
   const formatTime = (seconds: number) => {
@@ -177,7 +171,7 @@ export default function PositionPilot() {
       // 1. Submit telemetry to database FIRST using locally calculated variables
       await submitGameSession({
         progressorId: activeId,
-        gameId: 'position-pilot',
+        gameId: 'sound-pilot',
         level: levelNum,
         score: nextScore,
         totalQuestions,
@@ -193,7 +187,7 @@ export default function PositionPilot() {
           total: totalQuestions,
           timeTaken: formattedTime,
           timeElapsed: elapsedSeconds,
-          gameId: 'position-pilot',
+          gameId: 'sound-pilot',
           level: levelNum,
           progressorId: activeId,
           missedWords
@@ -210,17 +204,17 @@ export default function PositionPilot() {
 
     const posTarget = (currentQuestion as any).correctPosition ?? currentQuestion.position;
     const isCorrect = Array.isArray(posTarget)
-      ? posTarget.some((p: string) => 
-          p === value || 
-          p.toUpperCase() === value.toUpperCase() || 
-          (value === 'START' && p.toUpperCase() === 'BEGINNING') || 
-          (value === 'MIDDLE' && p.toUpperCase() === 'MIDDLE') || 
+      ? posTarget.some((p: string) =>
+          p === value ||
+          p.toUpperCase() === value.toUpperCase() ||
+          (value === 'START' && p.toUpperCase() === 'BEGINNING') ||
+          (value === 'MIDDLE' && p.toUpperCase() === 'MIDDLE') ||
           (value === 'END' && p.toUpperCase() === 'END')
         )
-      : posTarget === value || 
-        posTarget?.toUpperCase() === value.toUpperCase() || 
-        (value === 'START' && posTarget?.toUpperCase() === 'BEGINNING') || 
-        (value === 'MIDDLE' && posTarget?.toUpperCase() === 'MIDDLE') || 
+      : posTarget === value ||
+        posTarget?.toUpperCase() === value.toUpperCase() ||
+        (value === 'START' && posTarget?.toUpperCase() === 'BEGINNING') ||
+        (value === 'MIDDLE' && posTarget?.toUpperCase() === 'MIDDLE') ||
         (value === 'END' && posTarget?.toUpperCase() === 'END');
 
     const nextScore = isCorrect ? score + 1 : score;
@@ -253,7 +247,7 @@ export default function PositionPilot() {
               <Home className="w-5 h-5" />
             </button>
             <div>
-              <h3 className="font-bold text-foreground">Position Pilot</h3>
+              <h3 className="font-bold text-foreground">Sound Pilot</h3>
               <p className="text-sm text-muted-foreground">Level {levelStr}</p>
             </div>
           </div>
@@ -293,18 +287,19 @@ export default function PositionPilot() {
           >
             {/* Instruction Title */}
             <div className="relative flex items-center justify-center w-full min-h-[5rem] sm:min-h-[5rem] md:min-h-[6rem] max-w-3xl mx-auto px-4 mt-4 sm:mt-4 md:mt-4 mb-4 sm:mb-4 md:mb-4">
-              {/* Text Container: Add w-full and inset-0 so it doesn't collapse */}
               <div
                 className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                   isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-center font-google-sans text-foreground leading-relaxed px-6 sm:px-6 md:px-12">
-                  Where do you hear the <PhonemeText phoneme={currentQuestion.visiblePhoneticNotation} word={currentQuestion.word} spokenCue={currentQuestion.spokenPronunciationCue} /> sound?
+                <h2
+                  aria-label={`Where do you hear the ${currentQuestion.spokenPronunciationCue.toLowerCase()} sound?`}
+                  className="text-lg sm:text-xl md:text-2xl font-bold text-center font-google-sans text-foreground leading-relaxed px-6 sm:px-6 md:px-12"
+                >
+                  {currentQuestion.visibleQuestionText}
                 </h2>
               </div>
 
-              {/* Soundwave Container: Same layout fix */}
               <div
                 className={`absolute inset-0 flex items-center justify-center w-full transition-opacity duration-500 ease-in-out ${
                   !isQuestionRevealed ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
@@ -336,7 +331,7 @@ export default function PositionPilot() {
               <button
                 onClick={playSound}
                 disabled={isTransitioning || isPlaying}
-                className={`px-10 sm:px-12 md:px-12 py-5 sm:py-6 md:py-6 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-5 sm:gap-6 md:gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[5rem] sm:min-h-[6rem] md:min-h-[6rem] min-w-[12rem] sm:min-w-[14rem] md:min-w-[16rem]`}
+                className="px-10 sm:px-12 md:px-12 py-5 sm:py-6 md:py-6 rounded-[2rem] border-2 bg-primary/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15 hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center gap-5 sm:gap-6 md:gap-6 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[5rem] sm:min-h-[6rem] md:min-h-[6rem] min-w-[12rem] sm:min-w-[14rem] md:min-w-[16rem]"
               >
                 <div className="relative flex items-center justify-center w-full min-w-[10rem] sm:min-w-[12rem] md:min-w-[12rem] min-h-[3rem] sm:min-h-[3.5rem] md:min-h-[3.5rem]">
                   <div
@@ -408,7 +403,7 @@ export default function PositionPilot() {
 
       {/* Footer message / spacing */}
       <div className="pb-8 text-center text-xs text-muted-foreground font-sans">
-        Sound Voyage Clinical Suite • Position Pilot
+        Sound Voyage Clinical Suite • Sound Pilot
       </div>
       <QuitGameModal
         isOpen={showQuitModal}

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import { clearVoyageSessionStorage, getGameIdAliases, hasBadgeKey, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 import { clearTTSAudioCache } from '@/lib/ttsClient';
 import { triggerPushNotification } from '@/lib/pushNotifications';
 
@@ -197,7 +197,11 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return;
         }
 
-        const compositeKey = `${gameId}-${level}`;
+        const aliases = getGameIdAliases(gameId);
+        const matchingAssignedKey = aliases
+          .map((alias) => `${alias}-${level}`)
+          .find((k) => assignedLevels.includes(k));
+        const compositeKey = level >= 3 && matchingAssignedKey ? matchingAssignedKey : `${gameId}-${level}`;
         const updatedLevels = completedLevels.includes(compositeKey)
           ? completedLevels
           : [...completedLevels, compositeKey];
@@ -252,7 +256,7 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
       }
 
-      if (currentBadges.includes(badgeId)) return;
+      if (hasBadgeKey(currentBadges, gameId)) return;
 
       const updatedBadges = [...currentBadges, badgeId];
       setEarnedBadges(updatedBadges);

@@ -42,6 +42,7 @@ import {
 } from 'recharts';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import { getGameIdAliases, normalizeGameId } from '@/lib/security';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import LogoutConfirmModal from '@/components/ui/LogoutConfirmModal';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -224,7 +225,7 @@ interface PlatformSettingsData {
 
 const GAME_CATALOG = [
   { id: 'sound-pop', label: 'Sound Pop' },
-  { id: 'position-pilot', label: 'Position Pilot' },
+  { id: 'sound-pilot', label: 'Sound Pilot' },
   { id: 'sound-trail', label: 'Sound Trail' },
   { id: 'sound-synk', label: 'Sound Synk' },
   { id: 'sound-sorter', label: 'Sound Sorter' },
@@ -253,7 +254,8 @@ function formatDateTime(iso: string | null | undefined): string {
 }
 
 function formatGameLabel(gameId: string): string {
-  return GAME_CATALOG.find((g) => g.id === gameId)?.label || gameId;
+  const canonical = normalizeGameId(gameId);
+  return GAME_CATALOG.find((g) => g.id === canonical)?.label || gameId;
 }
 
 export default function AdminDashboard() {
@@ -731,9 +733,10 @@ export default function AdminDashboard() {
 
   const toggleGameEnabled = (gameId: string) => {
     if (!settingsData) return;
-    const exists = settingsData.enabled_games.includes(gameId);
+    const aliases = getGameIdAliases(gameId);
+    const exists = aliases.some((alias) => settingsData.enabled_games.includes(alias));
     const nextGames = exists
-      ? settingsData.enabled_games.filter((g) => g !== gameId)
+      ? settingsData.enabled_games.filter((g) => !aliases.includes(g))
       : [...settingsData.enabled_games, gameId];
     setSettingsData({ ...settingsData, enabled_games: nextGames });
   };
@@ -1860,7 +1863,9 @@ export default function AdminDashboard() {
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {GAME_CATALOG.map((game) => {
-                        const enabled = settingsData.enabled_games.includes(game.id);
+                        const enabled = getGameIdAliases(game.id).some((alias) =>
+                          settingsData.enabled_games.includes(alias)
+                        );
                         return (
                           <label
                             key={game.id}

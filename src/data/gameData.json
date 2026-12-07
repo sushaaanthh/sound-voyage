@@ -3,7 +3,7 @@
     "1": {
       "level": 1,
       "type": "binary",
-      "instruction": "Does this word start with the /b/ sound?",
+      "instruction": "Does this word start with the 'buh' sound?",
       "questions": [
         {
           "audio": "/audio/bat.mp3",
@@ -60,7 +60,7 @@
     "2": {
       "level": 2,
       "type": "binary",
-      "instruction": "Does this word end with the /t/ sound?",
+      "instruction": "Does this word end with the 'tuh' sound?",
       "questions": [
         {
           "audio": "/audio/cat.mp3",
@@ -117,7 +117,7 @@
     "3": {
       "level": 3,
       "type": "multiple-choice",
-      "instruction": "Which word has the /k/ sound?",
+      "instruction": "Which word has the 'ka' sound?",
       "questions": [
         {
           "audio": "/audio/k_sound.mp3",

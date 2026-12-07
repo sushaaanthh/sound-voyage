@@ -4,7 +4,7 @@ import { Search, Plus, X, Trash2, History, ShieldAlert, TrendingUp, LogOut, User
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage, generateSecureProgressorId, isSafeAvatarUrl, isValidEmail } from '@/lib/security';
+import { clearVoyageSessionStorage, generateSecureProgressorId, getGameIdAliases, hasBadgeKey, hasLevelKey, isSafeAvatarUrl, isValidEmail, normalizeGameId } from '@/lib/security';
 import { recordSecurityEvent, reportRuntimeError } from '@/lib/monitoring';
 import { syncExistingPushSubscription, triggerPushNotification } from '@/lib/pushNotifications';
 import { toast } from 'sonner';
@@ -46,7 +46,7 @@ interface Game {
 
 const GAMES: Game[] = [
   { id: 'sound-pop', name: 'Sound Pop', icon: Target },
-  { id: 'position-pilot', name: 'Position Pilot', icon: Map },
+  { id: 'sound-pilot', name: 'Sound Pilot', icon: Map },
   { id: 'sound-trail', name: 'Sound Trail', icon: Route },
   { id: 'sound-synk', name: 'Sound Synk', icon: Shuffle },
   { id: 'sound-sorter', name: 'Sound Sorter', icon: PackageSearch },
@@ -169,7 +169,8 @@ export default function PractitionerDashboard() {
               });
               const gameNameMap: Record<string, string> = {
                 'sound-sorter': 'Sound Sorter',
-                'position-pilot': 'Position Pilot',
+                'sound-pilot': 'Sound Pilot',
+                'position-pilot': 'Sound Pilot',
                 'sound-pop': 'Sound Pop',
                 'phoneme-pop': 'Sound Pop',
                 'sound-sync': 'Sound Sync',
@@ -799,7 +800,7 @@ export default function PractitionerDashboard() {
               </div>
             ) : (() => {
               const filteredSessions = analyticsSessions.filter(s => 
-                selectedGameFilter === 'All' ? true : s.game_id === selectedGameFilter
+                selectedGameFilter === 'All' ? true : normalizeGameId(s.game_id) === selectedGameFilter
               );
 
               if (filteredSessions.length === 0) {
@@ -831,7 +832,7 @@ export default function PractitionerDashboard() {
                 score: s.score,
                 timeSeconds: timeToSeconds(s.time_taken),
                 timeString: s.time_taken,
-                gameName: GAMES.find(g => g.id === s.game_id)?.name || s.game_id,
+                gameName: GAMES.find(g => g.id === normalizeGameId(s.game_id))?.name || s.game_id,
               }));
 
               return (
@@ -926,7 +927,7 @@ export default function PractitionerDashboard() {
                     ) : (
                       <div className="flex items-center gap-2 flex-wrap">
                         {[...selectedProgressor.earnedBadges].reverse().map((badge) => {
-                          const badgeGameId = badge.replace('-master', '');
+                          const badgeGameId = normalizeGameId(badge.replace('-master', ''));
                           const badgeGameName = GAMES.find(g => g.id === badgeGameId)?.name || badgeGameId;
                           const GameIcon = GAMES.find(g => g.id === badgeGameId)?.icon;
                           return (
@@ -1124,7 +1125,7 @@ export default function PractitionerDashboard() {
                     ) : (
                       selectedLevelsToAssign.map(key => {
                         const parts = key.split('-');
-                        const gameId = parts.slice(0, -1).join('-');
+                        const gameId = normalizeGameId(parts.slice(0, -1).join('-'));
                         const level = parts[parts.length - 1];
                         const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
                         return (
@@ -1140,7 +1141,12 @@ export default function PractitionerDashboard() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {GAMES.map((game) => {
                     const Icon = game.icon;
-                    const gameAssignedCount = selectedLevelsToAssign.filter(l => l.startsWith(`${game.id}-`)).length;
+                    const aliases = getGameIdAliases(game.id);
+                    const gameAssignedCount = new Set(
+                      selectedLevelsToAssign
+                        .filter(l => aliases.some(alias => l.startsWith(`${alias}-`)))
+                        .map(l => l.substring(l.lastIndexOf('-') + 1))
+                    ).size;
                     
                     return (
                       <div key={game.id} className="bg-card rounded-[2rem] border border-border overflow-hidden shadow-sm flex flex-col justify-between">
@@ -1168,7 +1174,8 @@ export default function PractitionerDashboard() {
                             <div className="grid grid-cols-5 gap-2">
                               {Array.from({ length: 10 }, (_, i) => i + 1).map((level) => {
                                 const levelKey = `${game.id}-${level}`;
-                                const isAssigned = selectedLevelsToAssign.includes(levelKey);
+                                const aliasKeys = aliases.map(alias => `${alias}-${level}`);
+                                const isAssigned = aliasKeys.some(k => selectedLevelsToAssign.includes(k));
                                 
                                 return (
                                   <button
@@ -1176,7 +1183,7 @@ export default function PractitionerDashboard() {
                                     type="button"
                                     onClick={() => {
                                       if (isAssigned) {
-                                        setSelectedLevelsToAssign(prev => prev.filter(k => k !== levelKey));
+                                        setSelectedLevelsToAssign(prev => prev.filter(k => !aliasKeys.includes(k)));
                                       } else {
                                         setSelectedLevelsToAssign(prev => [...prev, levelKey]);
                                       }
@@ -1227,12 +1234,13 @@ export default function PractitionerDashboard() {
                 {notificationsSessions.map((session) => {
                   const progressor = progressors.find(p => p.id === session.progressor_id);
                   const progressorName = progressor ? progressor.name : 'Unknown Progressor';
-                  const game = GAMES.find(g => g.id === session.game_id);
+                  const game = GAMES.find(g => g.id === normalizeGameId(session.game_id));
                   const gameName = game ? game.name : session.game_id;
                   const GameIcon = game ? game.icon : Bell;
                   
-                  const levelKey = `${session.game_id}-${session.level}`;
-                  const isAssigned = progressor?.assignedLevels?.includes(levelKey) || false;
+                  const isAssigned = progressor?.assignedLevels
+                    ? hasLevelKey(progressor.assignedLevels, session.game_id, session.level)
+                    : false;
                   const isCompleted = session.accuracy >= 60;
                   
                   // Format activity message
@@ -1520,9 +1528,14 @@ export default function PractitionerDashboard() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-4">
                       {GAMES.map((game) => {
                         const Icon = game.icon;
+                        const aliases = getGameIdAliases(game.id);
                         const completed = selectedDetailsProgressor.completedLevels || [];
-                        const gameCompletedCount = completed.filter(l => l.startsWith(`${game.id}-`)).length;
-                        const hasEarnedBadge = selectedDetailsProgressor.earnedBadges?.includes(`${game.id}-master`);
+                        const gameCompletedCount = new Set(
+                          completed
+                            .filter(l => aliases.some(alias => l.startsWith(`${alias}-`)))
+                            .map(l => l.substring(l.lastIndexOf('-') + 1))
+                        ).size;
+                        const hasEarnedBadge = hasBadgeKey(selectedDetailsProgressor.earnedBadges || [], game.id);
 
                         return (
                           <div key={game.id} className="relative bg-secondary/15 rounded-[1.5rem] p-6 border border-border overflow-hidden">
@@ -1547,9 +1560,8 @@ export default function PractitionerDashboard() {
 
                             <div className="grid grid-cols-5 gap-2">
                               {Array.from({ length: 10 }, (_, i) => i + 1).map((level) => {
-                                const levelKey = `${game.id}-${level}`;
-                                const isDone = completed.includes(levelKey);
-                                const isAssigned = (selectedDetailsProgressor.assignedLevels || []).includes(levelKey);
+                                const isDone = hasLevelKey(completed, game.id, level);
+                                const isAssigned = hasLevelKey(selectedDetailsProgressor.assignedLevels || [], game.id, level);
 
                                 return (
                                   <div
@@ -1618,9 +1630,9 @@ export default function PractitionerDashboard() {
                             <tr key={session.id} className="hover:bg-secondary/30 transition-colors">
                               <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-foreground font-sans" style={{ fontFamily: "'Google Sans'" }}>
                                 {(session.game_id === 'sound-pop' || session.game_id === 'phoneme-pop') ? 'Sound Pop' :
-                                  session.game_id === 'position-pilot' ? 'Position Pilot' :
+                                  (session.game_id === 'sound-pilot' || session.game_id === 'position-pilot') ? 'Sound Pilot' :
                                     session.game_id === 'sound-trail' ? 'Sound Trail' :
-                                      session.game_id === 'sound-synk' ? 'Sound Synk' :
+                                      (session.game_id === 'sound-synk' || session.game_id === 'sound-sync') ? 'Sound Synk' :
                                         session.game_id === 'sound-sorter' ? 'Sound Sorter' : session.game_id}
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap text-sm text-foreground" style={{ fontFamily: "'Courier New', Courier, monospace" }}>

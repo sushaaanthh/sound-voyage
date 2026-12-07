@@ -5,7 +5,7 @@ import { motion } from 'motion/react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import QuitGameModal from '@/components/ui/QuitGameModal';
 import { useGameSession } from '@/context/GameSessionContext';
-import { soundSyncData } from '@/data/soundSyncData';
+import { soundSyncData, getSoundSyncSpokenText } from '@/data/soundSyncData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
@@ -135,9 +135,9 @@ export default function SoundSync() {
     return copy;
   };
 
-  // Speaks text via Azure TTS (no browser Web Speech fallback)
+  // Speaks complete words via Azure Neural TTS (en-IN-NeerjaNeural, no browser Web Speech fallback)
   const speakText = (text: string, contentType: AudioContentType = 'word'): Promise<void> => {
-    const textToSpeak = contentType === 'word' ? text.trim().toLowerCase() : text;
+    const textToSpeak = contentType === 'word' ? getSoundSyncSpokenText(text, levelNum) : text;
     return playAzureAudio(textToSpeak, false, contentType, { disableBrowserFallback: true }).catch((err) => {
       console.error('[SoundSync] Azure audio playback failed:', err);
       toast.error('Audio playback failed. Please try again.');

@@ -4,7 +4,6 @@ import { Home, Volume2, RotateCcw, X, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
-import { PhonemeText } from '@/components/common/PhonemeText';
 import QuitGameModal from '@/components/ui/QuitGameModal';
 import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
@@ -14,10 +13,12 @@ import { submitGameSession } from '@/utils/telemetryUtils';
 import {
   soundSorterLevelData,
   formatSoundSorterPartForTTS,
+  getSoundSorterDisplayCue,
+  pickDistinctSoundSorterDistractor,
   type SorterWord,
 } from '@/data/soundSorterData';
 
-// Global list of IPA phonemes and syllables derived from the audited dataset for distractor selection
+// Global list of phonemes and syllables derived from the audited dataset for distractor selection
 const ALL_AVAILABLE_PHONEMES: string[] = Array.from(
   new Set(soundSorterLevelData.flatMap((l) => l.words.flatMap((w) => w.parts)))
 );
@@ -129,28 +130,21 @@ export default function SoundSorter() {
   const setupQuestion = (q: SorterWord) => {
     setFeedbackStatus(null);
     setPlacedParts(Array(q.parts.length).fill(null));
-    
-    // Assume correctPhonemes = q.parts
-    let options = [...q.parts];
 
-    // 1. Add Distractor
-    const possibleDistractors = ALL_AVAILABLE_PHONEMES.filter(p => {
-      if (q.type === 'syllables') return !p.startsWith('/') && !options.includes(p);
-      return p.startsWith('/') && !options.includes(p);
-    });
-    const distractorPool = possibleDistractors.length > 0
-      ? possibleDistractors
-      : ALL_AVAILABLE_PHONEMES.filter(p => !options.includes(p));
-    if (distractorPool.length > 0) {
-      const randomDistractor = distractorPool[Math.floor(Math.random() * distractorPool.length)];
-      options.push(randomDistractor);
+    // Assume correctPhonemes = q.parts
+    const options = [...q.parts];
+
+    // 1. Add a clearly distinguishable distractor (never near-identical sounds)
+    const distractor = pickDistinctSoundSorterDistractor(q, ALL_AVAILABLE_PHONEMES);
+    if (distractor) {
+      options.push(distractor);
     }
 
-    // 2. Sort Alphabetically
-    options.sort((a, b) => a.localeCompare(b));
+    // 2. Shuffle tiles so order is never trivially pre-sorted
+    const shuffledOptions = shuffleArray(options);
 
     // Map to state structure with unique id
-    const mapped = options.map((p, idx) => ({
+    const mapped = shuffledOptions.map((p, idx) => ({
       id: idx,
       text: p,
       isUsed: false
@@ -453,7 +447,7 @@ export default function SoundSorter() {
                   {levelNum <= 5 ? currentQ.word : '???'}
                 </h4>
                 <p className="text-[10px] text-xs sm:text-xs text-muted-foreground font-sans mt-0.5">
-                  Click to hear the blending target
+                  Tap to hear the word
                 </p>
               </div>
             </motion.button>
@@ -477,10 +471,12 @@ export default function SoundSorter() {
                       onClick={() => handlePlacedClick(idx)}
                       className="w-full h-full flex flex-col items-center justify-center p-2 relative text-foreground font-google-sans"
                     >
-                      <PhonemeText
-                        phoneme={part.toLowerCase()}
-                        className="font-bold text-base sm:text-lg md:text-xl lowercase select-none leading-none"
-                      />
+                      <span
+                        aria-label={getSoundSorterDisplayCue(part, currentQ.type)}
+                        className="font-bold text-base sm:text-lg md:text-xl select-none leading-none"
+                      >
+                        {getSoundSorterDisplayCue(part, currentQ.type)}
+                      </span>
                       <div className="absolute top-1 sm:top-1.5 md:top-1.5 right-1 sm:right-1.5 md:right-1.5 p-0.5 rounded-full bg-[#FF6347]/10 text-[#FF6347] hover:bg-[#FF6347]/20 transition-colors">
                         <X className="w-2.5 sm:w-3 md:w-3 h-2.5 sm:h-3 md:h-3" />
                       </div>
@@ -497,7 +493,7 @@ export default function SoundSorter() {
             {/* Draggable/Selectable Parts Pool */}
             <div className="w-full max-w-xl sm:max-w-xl md:max-w-2xl bg-card/60 backdrop-blur-sm border border-border p-4 sm:p-4 md:p-6 rounded-[2rem] shadow-inner mb-6 sm:mb-8 md:mb-8">
               <p className="text-center text-[10px] text-xs sm:text-xs md:text-xs text-muted-foreground uppercase tracking-widest font-sans font-semibold mb-2 sm:mb-4 md:mb-4">
-                Available Sounds
+                Sound Tiles
               </p>
               <div className="flex flex-wrap justify-center gap-2 sm:gap-4 md:gap-4">
                 {availableSounds.map(part => {
@@ -528,10 +524,12 @@ export default function SoundSorter() {
                         </button>
                       )}
                       
-                      <PhonemeText
-                        phoneme={part.text.toLowerCase()}
-                        className="font-extrabold text-base sm:text-lg md:text-xl lowercase select-none tracking-wide"
-                      />
+                      <span
+                        aria-label={getSoundSorterDisplayCue(part.text, currentQ.type)}
+                        className="font-extrabold text-base sm:text-lg md:text-xl select-none tracking-wide"
+                      >
+                        {getSoundSorterDisplayCue(part.text, currentQ.type)}
+                      </span>
                     </motion.button>
                   );
                 })}
@@ -557,7 +555,7 @@ export default function SoundSorter() {
                     : 'bg-[#FF6347] hover:bg-[#FF6347]/95 hover:scale-105 active:scale-95 text-white shadow-[#FF6347]/20 hover:shadow-lg'
                 }`}
               >
-                Verify Sequence
+                Check Answer
                 <ArrowRight className="w-3 sm:w-4 md:w-4 h-3 sm:h-4 md:h-4" />
               </button>
             </div>

@@ -49,11 +49,17 @@ export default function SoundPop({}: SoundPopProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   
   const currentQuestion = currentQuestions[currentQuestionIndex];
+  const wordContext =
+    currentQuestion?.word ||
+    (typeof currentQuestion?.correctAnswer === 'string' &&
+    !['yes', 'no'].includes(currentQuestion.correctAnswer.trim().toLowerCase())
+      ? currentQuestion.correctAnswer
+      : undefined);
   const soundsToCache = [
     currentQuestion?.word,
     currentQuestion?.word1,
     currentQuestion?.word2,
-    currentQuestion?.pronunciationCue || getPronunciationCue(currentQuestion?.targetSound || activeLevelConfig.targetSound),
+    currentQuestion?.pronunciationCue || getPronunciationCue(currentQuestion?.targetSound || activeLevelConfig.targetSound, wordContext),
     ...(currentQuestion?.options ? currentQuestion.options.map(o => typeof o === 'string' ? o : o.label) : [])
   ].filter((s): s is string => Boolean(s));
 

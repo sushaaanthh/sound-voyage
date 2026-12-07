@@ -209,7 +209,7 @@ export const soundSyncData: SoundSyncLevel[] = [
       { word1: 'BEET', word2: 'BEAT' },
       { word1: 'BLUE', word2: 'BLEW' },
       { word1: 'DEER', word2: 'DEAR' },
-      { word1: 'MET', word2: 'MEET' },
+      { word1: 'ONE', word2: 'WON' },
       { word1: 'RED', word2: 'READ' },
       { word1: 'FOR', word2: 'FOUR' }
     ]
@@ -286,3 +286,34 @@ export const soundSyncData: SoundSyncLevel[] = [
     ]
   }
 ];
+
+/**
+ * Resolves the spoken text sent to Azure Neural TTS (en-IN-NeerjaNeural) for a Sound Sync card word.
+ * Always produces complete, recognizable words (never isolated phoneme cues) while disambiguating
+ * weak-form function words and homographs (e.g. TO, FOR, READ, BEEN, ROUTE, OUR) so spoken audio
+ * matches the displayed word and pair.
+ */
+export function getSoundSyncSpokenText(word: string, level?: number): string {
+  const normalized = word.trim().toLowerCase();
+  if (normalized === 'to') {
+    return '<phoneme alphabet="ipa" ph="tuː">to</phoneme>';
+  }
+  if (normalized === 'for') {
+    return '<phoneme alphabet="ipa" ph="fɔːr">for</phoneme>';
+  }
+  if (normalized === 'read') {
+    return level === 7
+      ? '<phoneme alphabet="ipa" ph="ɹɛd">read</phoneme>'
+      : '<phoneme alphabet="ipa" ph="ɹiːd">read</phoneme>';
+  }
+  if (normalized === 'been') {
+    return '<phoneme alphabet="ipa" ph="biːn">been</phoneme>';
+  }
+  if (normalized === 'route') {
+    return '<phoneme alphabet="ipa" ph="ɹuːt">route</phoneme>';
+  }
+  if (normalized === 'our') {
+    return '<phoneme alphabet="ipa" ph="aʊər">our</phoneme>';
+  }
+  return normalized;
+}

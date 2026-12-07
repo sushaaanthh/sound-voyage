@@ -11,7 +11,7 @@ export interface PhonemeQuestion {
   word1?: string;      // Used for binary-dual
   word2?: string;      // Used for binary-dual
   targetSound?: string; // Target sound (e.g. /b/, /k/, /sh/)
-  pronunciationCue?: string; // Spoken cue (e.g. Buh, Kuh, Shh)
+  pronunciationCue?: string; // Spoken cue (e.g. Buh, Ka, Sha)
   grapheme?: string;   // Spelling representation (e.g. c, k, c / k / ck)
   exampleWords?: string[]; // Representative words demonstrating the sound
   questionText?: string; // Preformatted concise kid-friendly prompt
@@ -33,7 +33,7 @@ export interface PhonemeLevel {
 }
 
 export const soundPopLevel3Data = [
-  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'c', options: ['cat', 'balloon', 'ship', 'table'], correctAnswer: 'cat' },
+  { targetSound: '/k/', pronunciationCue: 'Ka', grapheme: 'c', options: ['cat', 'balloon', 'ship', 'table'], correctAnswer: 'cat' },
   { targetSound: '/m/', options: ['clock', 'dog', 'map', 'cake'], correctAnswer: 'map' },
   { targetSound: '/f/', options: ['dance', 'rabbit', 'milk', 'fish'], correctAnswer: 'fish' },
   { targetSound: '/d/', options: ['doll', 'man', 'sun', 'apple'], correctAnswer: 'doll' },
@@ -46,27 +46,26 @@ export const soundPopLevel3Data = [
   { targetSound: '/h/', options: ['fan', 'hat', 'clock', 'pin'], correctAnswer: 'hat' },
   { targetSound: '/g/', options: ['banana', 'apple', 'cherry', 'grapes'], correctAnswer: 'grapes' },
   { targetSound: '/l/', options: ['key', 'leaf', 'stone', 'ink'], correctAnswer: 'leaf' },
-  { targetSound: '/a/', options: ['ship', 'mom', 'ant', 'pink'], correctAnswer: 'ant' },
+  { targetSound: '/a/', pronunciationCue: 'Aa', options: ['ship', 'mom', 'ant', 'pink'], correctAnswer: 'ant' },
   { targetSound: '/z/', options: ['tub', 'grass', 'frog', 'zebra'], correctAnswer: 'zebra' },
   { targetSound: '/s/', options: ['sock', 'glove', 'tie', 'ring'], correctAnswer: 'sock' },
   { targetSound: '/b/', options: ['cap', 'king', 'diamond', 'bucket'], correctAnswer: 'bucket' },
-  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'c', options: ['one', 'dolphin', 'finger', 'cot'], correctAnswer: 'cot' },
+  { targetSound: '/k/', pronunciationCue: 'Ka', grapheme: 'c', options: ['one', 'dolphin', 'finger', 'cot'], correctAnswer: 'cot' },
   { targetSound: '/r/', options: ['lock', 'key', 'rock', 'desk'], correctAnswer: 'rock' },
   { targetSound: '/f/', options: ['feet', 'chips', 'clock', 'cake'], correctAnswer: 'feet' }
 ];
 
 export const soundPopLevel5Data = [
   { targetSound: '/ch/', options: ['tease', 'beach', 'button', 'camel'], correctAnswer: 'beach' },
-  { targetSound: '/w/', options: ['apron', 'monkey', 'down', 'balloon'], correctAnswer: 'down' },
+  { targetSound: '/w/', options: ['apron', 'monkey', 'water', 'balloon'], correctAnswer: 'water' },
   { targetSound: '/sp/', options: ['crisp', 'winter', 'afternoon', 'behind'], correctAnswer: 'crisp' },
   { targetSound: '/t/', options: ['drink', 'pale', 'wipe', 'battle'], correctAnswer: 'battle' },
   { targetSound: '/f/', options: ['dress', 'meter', 'life', 'again'], correctAnswer: 'life' },
   { targetSound: '/sh/', options: ['same', 'safe', 'shape', 'sand'], correctAnswer: 'shape' },
   { targetSound: '/th/', options: ['tape', 'bath', 'sent', 'task'], correctAnswer: 'bath' },
-  // Level 5 item 8: both 'Map' and 'ant' are valid answers. Handled via correctAnswers: ['Map', 'ant']
-  { targetSound: '/ae/', options: ['Map', 'bake', 'ant', 'allow'], correctAnswer: 'Map', correctAnswers: ['Map', 'ant'] },
+  { targetSound: '/ae/', pronunciationCue: 'Ae', options: ['Map', 'bake', 'boat', 'allow'], correctAnswer: 'Map' },
   { targetSound: '/i/', options: ['ink', 'pet', 'bell', 'sheep'], correctAnswer: 'ink' },
-  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'k', options: ['near', 'mango', 'same', 'ask'], correctAnswer: 'ask' },
+  { targetSound: '/k/', pronunciationCue: 'Ka', grapheme: 'k', options: ['near', 'mango', 'same', 'ask'], correctAnswer: 'ask' },
   { targetSound: '/l/', options: ['break', 'band', 'ball', 'take'], correctAnswer: 'ball' },
   { targetSound: '/n/', options: ['Bend', 'belt', 'cattle', 'free'], correctAnswer: 'Bend' },
   { targetSound: '/m/', options: ['after', 'white', 'batter', 'lemon'], correctAnswer: 'lemon' },
@@ -76,11 +75,11 @@ export const soundPopLevel5Data = [
   { targetSound: '/o/', options: ['fig', 'mop', 'shoe', 'book'], correctAnswer: 'mop' },
   { targetSound: '/u/', options: ['bun', 'sleep', 'mat', 'doubt'], correctAnswer: 'bun' },
   { targetSound: '/p/', options: ['take', 'make', 'bark', 'shape'], correctAnswer: 'shape' },
-  { targetSound: '/a/', options: ['air', 'ate', 'fame', 'ant'], correctAnswer: 'ant' }
+  { targetSound: '/a/', pronunciationCue: 'Aa', options: ['air', 'ate', 'fame', 'ant'], correctAnswer: 'ant' }
 ];
 
 export const soundPopLevel6Data = [
-  { targetSound: '/k/', pronunciationCue: 'Kuh', grapheme: 'c / k / ck', options: ['brick', 'sand', 'back', 'cake'], correctAnswers: ['brick', 'back', 'cake'] },
+  { targetSound: '/k/', pronunciationCue: 'Ka', grapheme: 'c / k / ck', options: ['brick', 'sand', 'back', 'cake'], correctAnswers: ['brick', 'back', 'cake'] },
   { targetSound: '/ch/', options: ['church', 'disc', 'damp', 'bench'], correctAnswers: ['church', 'bench'] },
   { targetSound: '/tr/', options: ['arrow', 'brick', 'truck', 'ring'], correctAnswers: ['truck'] },
   { targetSound: '/th/', options: ['bring', 'bite', 'think', 'birth'], correctAnswers: ['think', 'birth'] },
@@ -90,7 +89,7 @@ export const soundPopLevel6Data = [
   { targetSound: '/bl/', options: ['blood', 'blink', 'bottle', 'book'], correctAnswers: ['blood', 'blink'] },
   { targetSound: '/sw/', options: ['west', 'swing', 'brush', 'last'], correctAnswers: ['swing'] },
   { targetSound: '/ee/', options: ['heat', 'belt', 'seat', 'meet'], correctAnswers: ['heat', 'seat', 'meet'] },
-  { targetSound: '/fi/', options: ['stiff', 'fish', 'half', 'fine'], correctAnswers: ['fish', 'fine'] },
+  { targetSound: '/fi/', options: ['stiff', 'fish', 'half', 'film'], correctAnswers: ['fish', 'film'] },
   { targetSound: '/pl/', options: ['clap', 'play', 'plant', 'flat'], correctAnswers: ['play', 'plant'] },
   { targetSound: '/cr/', options: ['bench', 'crayon', 'crack', 'brick'], correctAnswers: ['crayon', 'crack'] }
 ];
@@ -100,16 +99,16 @@ export const soundPopLevel7Data = [
   { targetSound: '/m/', options: ['milk', 'drum', 'hand', 'sea'], correctAnswer: 'drum' },
   { targetSound: '/ee/', options: ['bee', 'seal', 'eel', 'fire'], correctAnswer: 'bee' },
   { targetSound: '/p/', options: ['desk', 'climb', 'lamp', 'lamb'], correctAnswer: 'lamp' },
-  { targetSound: '/w/', options: ['window', 'wall', 'feel', 'hut'], correctAnswer: 'window' },
+  { targetSound: '/sh/', options: ['dish', 'wall', 'feel', 'hut'], correctAnswer: 'dish' },
   { targetSound: '/d/', options: ['desk', 'feet', 'sand', 'beach'], correctAnswer: 'sand' },
   { targetSound: '/r/', options: ['card', 'run', 'mirror', 'gold'], correctAnswer: 'mirror' },
   { targetSound: '/t/', options: ['teach', 'belt', 'park', 'tap'], correctAnswer: 'belt' },
   { targetSound: '/s/', options: ['school', 'horse', 'mouth', 'neck'], correctAnswer: 'horse' },
   { targetSound: '/ee/', options: ['monkey', 'ink', 'fish', 'bill'], correctAnswer: 'monkey' },
   { targetSound: '/n/', options: ['bin', 'lake', 'night', 'sea'], correctAnswer: 'bin' },
-  { targetSound: '/g/', pronunciationCue: 'Guh', grapheme: 'g', options: ['hand', 'fig', 'bark', 'glass'], correctAnswer: 'fig' },
+  { targetSound: '/g/', pronunciationCue: 'Gah', grapheme: 'g', options: ['hand', 'fig', 'bark', 'glass'], correctAnswer: 'fig' },
   { targetSound: '/n/', options: ['green', 'blue', 'red', 'black'], correctAnswer: 'green' },
-  { targetSound: '/b/', options: ['book', 'lamb', 'plum', 'brick'], correctAnswer: 'lamb' },
+  { targetSound: '/b/', options: ['book', 'cab', 'plum', 'brick'], correctAnswer: 'cab' },
   { targetSound: '/d/', options: ['black', 'desk', 'hand', 'dog'], correctAnswer: 'hand' },
   { targetSound: '/l/', options: ['blink', 'leg', 'land', 'hill'], correctAnswer: 'hill' },
   { targetSound: '/f/', options: ['leaf', 'fly', 'sun', 'film'], correctAnswer: 'leaf' },
@@ -124,7 +123,7 @@ export const soundPopLevel8Data = [
   { targetSound: 'short /ae/', word: 'Rat', correctAnswer: 'YES' },
   { targetSound: 'short /ae/', word: 'Spot', correctAnswer: 'NO' },
   { targetSound: 'short /ae/', word: 'Cub', correctAnswer: 'NO' },
-  { targetSound: 'short /ae/', word: 'Ant', correctAnswer: 'YES' },
+  { targetSound: 'short /ae/', word: 'Hat', correctAnswer: 'YES' },
   { targetSound: 'short /ae/', word: 'Rag', correctAnswer: 'YES' },
   { targetSound: 'short /ae/', word: 'Silk', correctAnswer: 'NO' },
   { targetSound: 'short /ae/', word: 'Rack', correctAnswer: 'YES' },
@@ -185,10 +184,10 @@ export const soundPopLevel10Data = [
   { targetSound: '/n/', word: 'Mount', correctAnswer: 'yes' },
   { targetSound: '/n/', word: 'Pound', correctAnswer: 'yes' },
   { targetSound: '/n/', word: 'Pantry', correctAnswer: 'yes' },
-  { targetSound: '/n/', word: 'Ankle', correctAnswer: 'yes' },
+  { targetSound: '/n/', word: 'Candle', correctAnswer: 'yes' },
   { targetSound: '/n/', word: 'Weekend', correctAnswer: 'yes' },
   { targetSound: '/n/', word: 'Amount', correctAnswer: 'yes' },
-  { targetSound: '/n/', word: 'Thankful', correctAnswer: 'yes' },
+  { targetSound: '/n/', word: 'Window', correctAnswer: 'yes' },
   { targetSound: '/n/', word: 'Compound', correctAnswer: 'yes' }
 ];
 
@@ -340,7 +339,7 @@ const rawSoundPopData: PhonemeLevel[] = [
           { label: 'chalk', isCorrect: false, icon: 'PenTool' },
           { label: 'fish', isCorrect: false, icon: 'Fish' },
           { label: 'shoe', isCorrect: false, icon: 'Footprints' },
-          { label: 'down', isCorrect: true, icon: 'ArrowDown' }
+          { label: 'water', isCorrect: true, icon: 'Waves' }
         ]
       },
       {
@@ -468,16 +467,16 @@ const rawSoundPopData: PhonemeLevel[] = [
   },
   {
     level: 8,
-    targetSound: '/a/',
+    targetSound: '/ae/',
     mechanic: 'binary-single',
-    instruction: 'Read the word. Does it contain the short /a/ sound?',
+    instruction: "Does this word contain the 'ae' sound?",
     questions: soundPopLevel8Data as any[]
   },
   {
     level: 9,
     targetSound: '/sh/',
     mechanic: 'binary-single',
-    instruction: 'Read the word. Does it contain the /sh/ sound?',
+    instruction: "Does this word contain the 'sha' sound?",
     questions: soundPopLevel9Data as any[]
   },
   {
@@ -540,11 +539,17 @@ export const soundPopData: PhonemeLevel[] = rawSoundPopData.map((level) => {
     instruction,
     questions: level.questions.map((q) => {
       const resolvedTargetSound = normalizeTargetSound(q.targetSound || level.targetSound);
-      const pronunciationCue = q.pronunciationCue || getPronunciationCue(resolvedTargetSound);
+      const wordContext =
+        q.word ||
+        (typeof q.correctAnswer === 'string' &&
+        !['yes', 'no'].includes(q.correctAnswer.trim().toLowerCase())
+          ? q.correctAnswer
+          : undefined);
+      const pronunciationCue = q.pronunciationCue || getPronunciationCue(resolvedTargetSound, wordContext);
       const grapheme = q.grapheme || resolvedTargetSound.replace(/\//g, '');
       const exampleWords = deriveExampleWords(q);
       const answerOptions = deriveAnswerOptions(level, q);
-      const questionText = q.questionText || formatSoundPopQuestionText(level.level, { pronunciationCue, targetSound: resolvedTargetSound }, resolvedTargetSound);
+      const questionText = q.questionText || formatSoundPopQuestionText(level.level, { pronunciationCue, targetSound: resolvedTargetSound, word: q.word, correctAnswer: q.correctAnswer }, resolvedTargetSound);
       const audioText = q.audioText || (level.mechanic === 'binary-single' ? (q.word || pronunciationCue) : pronunciationCue);
 
       return {

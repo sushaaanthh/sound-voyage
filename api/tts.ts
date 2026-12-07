@@ -480,25 +480,25 @@ async function verifyToken(token: string): Promise<{ authenticated: boolean; use
 
 const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   'b': 'buh',
-  'c': 'kuh',
-  'k': 'kuh',
+  'c': 'ka',
+  'k': 'ka',
   'd': 'duh',
-  'f': 'fff',
-  'g': 'guh',
+  'f': 'fa',
+  'g': 'gah',
   'h': 'huh',
   'j': 'juh',
-  'l': 'lll',
-  'm': 'mmm',
-  'n': 'nnn',
-  'p': 'puh',
-  'r': 'ruh',
-  's': 'sss',
+  'l': 'la',
+  'm': 'ma',
+  'n': 'na',
+  'p': 'pa',
+  'r': 'rah',
+  's': 'sa',
   't': 'tuh',
-  'w': 'wuh',
-  'z': 'zzz',
-  'sh': 'shh',
-  'th': 'thh',
-  'ch': 'chuh',
+  'w': 'waa',
+  'z': 'za',
+  'sh': 'sha',
+  'th': 'tha',
+  'ch': 'chaa',
   'sp': 'spuh',
   'tr': 'truh',
   'cl': 'kluh',
@@ -509,12 +509,12 @@ const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   'pl': 'pluh',
   'cr': 'kruh',
   'fi': 'fih',
-  'ae': 'aah',
-  'a': 'aah',
+  'ae': 'ae',
+  'a': 'aa',
   'i': 'ih',
   'o': 'aww',
   'u': 'uhh',
-  'ee': 'eee',
+  'ee': 'eeh',
 };
 
 export function formatSSMLBody(text: string, isPhoneme: boolean): string {
@@ -522,6 +522,9 @@ export function formatSSMLBody(text: string, isPhoneme: boolean): string {
 
   if (isPhoneme) {
     const clean = cleanText.replace(/\//g, '').trim().toLowerCase().replace(/^(hard|short|soft|long)\s+/, '');
+    if (clean === 'ae') {
+      return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+    }
     if (MULTI_OR_VOWEL_PHONEMES[clean]) {
       return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${escapeXml(clean)}</sub>`;
     }

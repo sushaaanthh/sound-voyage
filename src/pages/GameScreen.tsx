@@ -5,13 +5,13 @@ import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { PhonemeText } from '@/components/common/PhonemeText';
 import QuitGameModal from '@/components/ui/QuitGameModal';
 import SoundPop from '@/components/features/games/SoundPop';
-import PositionPilot from '@/components/features/games/PositionPilot';
+import SoundPilot from '@/components/features/games/SoundPilot';
 import SoundTrail from '@/components/features/games/SoundTrail';
 import SoundSync from '@/components/features/games/SoundSync';
 import SoundSorter from '@/components/features/games/SoundSorter';
 import gameData from '@/data/gameData.json';
 import { supabase } from '@/lib/supabase';
-import { getMaxLevelForGame, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import { getGameIdAliases, getMaxLevelForGame, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
 import { toast } from 'sonner';
 
 interface Card {
@@ -59,6 +59,11 @@ export default function GameScreen() {
       return;
     }
 
+    if (gameId === 'position-pilot') {
+      navigate(`/game/sound-pilot/${levelNum}`, { replace: true });
+      return;
+    }
+
     async function verifyLevelAccess() {
       try {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -101,12 +106,7 @@ export default function GameScreen() {
 
         if (Array.isArray(platformConfig?.enabled_games)) {
           const normalizedEnabled = platformConfig.enabled_games.map(String);
-          const isGameEnabled =
-            normalizedEnabled.includes(gameId!) ||
-            (gameId === 'sound-pop' && normalizedEnabled.includes('phoneme-pop')) ||
-            (gameId === 'phoneme-pop' && normalizedEnabled.includes('sound-pop')) ||
-            (gameId === 'sound-sync' && normalizedEnabled.includes('sound-synk')) ||
-            (gameId === 'sound-synk' && normalizedEnabled.includes('sound-sync'));
+          const isGameEnabled = getGameIdAliases(gameId!).some((alias) => normalizedEnabled.includes(alias));
           if (!isGameEnabled) {
             setAccessStatus('denied');
             toast.error('This activity is currently unavailable.');
@@ -176,8 +176,8 @@ export default function GameScreen() {
     );
   }
 
-  if (gameId === 'position-pilot') {
-    return <PositionPilot />;
+  if (gameId === 'sound-pilot' || gameId === 'position-pilot') {
+    return <SoundPilot />;
   }
 
   if (gameId === 'sound-trail') {
@@ -301,7 +301,7 @@ export default function GameScreen() {
   };
 
   const playSound = () => {
-    alert('Playing audio: "Listen for the /k/ sound"');
+    alert('Playing audio: "Listen for the ka sound"');
   };
 
   const formatTime = (seconds: number) => {
@@ -364,7 +364,7 @@ export default function GameScreen() {
               <Volume2 className="w-12 h-12" />
             </button>
 
-            <h2 className="mb-4">Which word has the /k/ sound?</h2>
+            <h2 className="mb-4">Which word has the &apos;ka&apos; sound?</h2>
             <p className="text-muted-foreground mb-12">
               Question {currentQuestion} of {totalQuestions}
             </p>
@@ -401,8 +401,8 @@ export default function GameScreen() {
           </div>
         )}
 
-        {/* Position Pilot */}
-        {gameId === 'position-pilot' && (
+        {/* Sound Pilot */}
+        {(gameId === 'sound-pilot' || gameId === 'position-pilot') && (
           <div className="text-center">
             <button
               onClick={playSound}
@@ -411,7 +411,7 @@ export default function GameScreen() {
               <Volume2 className="w-12 h-12" />
             </button>
 
-            <h2 className="mb-4">Where do you hear the /s/ sound in "sun"?</h2>
+            <h2 className="mb-4">Where do you hear the &apos;sa&apos; sound in &quot;sun&quot;?</h2>
             <p className="text-muted-foreground mb-12">
               Question {currentQuestion} of {totalQuestions}
             </p>
@@ -526,7 +526,7 @@ export default function GameScreen() {
 
               {/* Draggable items */}
               <div className="flex justify-center gap-4">
-                {['/t/', '/c/', '/a/'].map((phoneme, idx) => (
+                {['Tuh', 'Ka', 'Ae'].map((phoneme, idx) => (
                   <button
                     key={idx}
                     onClick={() => {
@@ -538,7 +538,7 @@ export default function GameScreen() {
 
                         if (newItems.every((item) => item !== '')) {
                           setTimeout(() => {
-                            const isCorrect = newItems.join('') === '/c//a//t/';
+                            const isCorrect = newItems.join('') === 'KaAeTuh';
                             handleAnswer(1, isCorrect);
                             setDraggedItems(['', '', '']);
                           }, 500);

@@ -5,26 +5,26 @@ export type AudioContentType = 'question' | 'word' | 'phoneme';
 
 export const SOUND_POP_CUE_MAP: Record<string, string> = {
   b: 'Buh',
-  c: 'Kuh',
-  k: 'Kuh',
+  c: 'Ka',
+  k: 'Ka',
   d: 'Duh',
   f: 'Fa',
-  g: 'Guh',
-  'hard g': 'Guh',
+  g: 'Gah',
+  'hard g': 'Gah',
   h: 'Huh',
   j: 'Juh',
   l: 'La',
   m: 'Ma',
   n: 'Na',
-  p: 'Puh',
-  r: 'Ruh',
+  p: 'Pa',
+  r: 'Rah',
   s: 'Sa',
   t: 'Tuh',
-  w: 'Wuh',
+  w: 'Waa',
   z: 'Za',
   sh: 'Sha',
   th: 'Tha',
-  ch: 'Cha',
+  ch: 'Chaa',
   sp: 'Spuh',
   tr: 'Truh',
   cl: 'Kluh',
@@ -35,36 +35,36 @@ export const SOUND_POP_CUE_MAP: Record<string, string> = {
   pl: 'Pluh',
   cr: 'Kruh',
   fi: 'Fih',
-  a: 'Aah',
-  ae: 'Aah',
-  'short ae': 'Aah',
+  a: 'Aa',
+  ae: 'Ae',
+  'short ae': 'Ae',
   i: 'Ih',
   o: 'Aww',
   u: 'Uhh',
-  ee: 'Eee',
+  ee: 'Eeh',
 };
 
 export const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   b: 'buh',
-  c: 'kuh',
-  k: 'kuh',
+  c: 'ka',
+  k: 'ka',
   d: 'duh',
   f: 'fa',
-  g: 'guh',
+  g: 'gah',
   h: 'huh',
   j: 'juh',
   l: 'la',
   m: 'ma',
   n: 'na',
-  p: 'puh',
-  r: 'ruh',
+  p: 'pa',
+  r: 'rah',
   s: 'sa',
   t: 'tuh',
-  w: 'wuh',
+  w: 'waa',
   z: 'za',
   sh: 'sha',
   th: 'tha',
-  ch: 'cha',
+  ch: 'chaa',
   sp: 'spuh',
   tr: 'truh',
   cl: 'kluh',
@@ -76,12 +76,31 @@ export const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   cr: 'kruh',
   fi: 'fih',
   vi: 'vee',
-  ae: 'aah',
-  a: 'aah',
+  ae: 'ae',
+  a: 'aa',
   i: 'ih',
   o: 'aww',
   u: 'uhh',
-  ee: 'eee',
+  ee: 'eeh',
+};
+
+/**
+ * Context-dependent cue overrides for words whose /a/ or /ae/ vowel depends on the target word
+ * (e.g., "aspect" -> "Ae" /æ/, "ant" -> "Aa" /ɑː/).
+ */
+export const SOUND_POP_WORD_CUE_OVERRIDES: Record<string, Record<string, string>> = {
+  aspect: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  ant: { a: 'Aa', ae: 'Aa', 'short ae': 'Aa' },
+  map: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  cap: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  rat: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  hat: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  rag: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  rack: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  pack: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  damp: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  mat: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
+  bat: { a: 'Ae', ae: 'Ae', 'short ae': 'Ae' },
 };
 
 function normalizeSoundKey(phoneme: string): string {
@@ -93,10 +112,17 @@ function normalizeSoundKey(phoneme: string): string {
 }
 
 /**
- * Returns the user-facing pronunciation cue (e.g. "Buh", "Ma", "Sha") for a target sound.
+ * Returns the user-facing pronunciation cue (e.g. "Buh", "Ma", "Sha", "Ae", "Aa") for a target sound.
  */
-export function getPronunciationCue(targetSound: string): string {
+export function getPronunciationCue(targetSound: string, word?: string): string {
   const key = normalizeSoundKey(targetSound);
+  if (word) {
+    const wordKey = word.trim().toLowerCase();
+    const override = SOUND_POP_WORD_CUE_OVERRIDES[wordKey]?.[key];
+    if (override) {
+      return override;
+    }
+  }
   if (SOUND_POP_CUE_MAP[key]) {
     return SOUND_POP_CUE_MAP[key];
   }
@@ -112,12 +138,19 @@ export function getPronunciationCue(targetSound: string): string {
  */
 export function formatSoundPopQuestionText(
   levelNum: number,
-  currentQuestion: { pronunciationCue?: string; targetSound?: string } | null | undefined,
+  currentQuestion: { pronunciationCue?: string; targetSound?: string; word?: string; correctAnswer?: string } | null | undefined,
   targetSound: string,
 ): string {
+  const wordContext =
+    currentQuestion?.word ||
+    (typeof currentQuestion?.correctAnswer === 'string' &&
+    !['yes', 'no'].includes(currentQuestion.correctAnswer.trim().toLowerCase())
+      ? currentQuestion.correctAnswer
+      : undefined);
+
   const cue = (
     currentQuestion?.pronunciationCue ||
-    getPronunciationCue(currentQuestion?.targetSound || targetSound || '')
+    getPronunciationCue(currentQuestion?.targetSound || targetSound || '', wordContext)
   ).toLowerCase();
 
   if (levelNum === 1) return `Does the word contain the '${cue}' sound?`;
@@ -133,10 +166,28 @@ export function formatSoundPopQuestionText(
 /**
  * Returns SSML pronunciation representation for a phoneme or pronunciation cue.
  * Maps single-letter, multi-letter, cluster, and vowel sounds to <sub alias="...">
- * so Azure TTS speaks the sound rather than the alphabet letter name.
+ * or <phoneme alphabet="ipa" ...> so Azure TTS speaks the sound rather than the alphabet letter name.
  */
-export function getSpokenPhonemeSSML(phoneme: string): string {
-  const clean = normalizeSoundKey(phoneme).replace(/^(hard|short|soft|long)\s+/, '');
+export function getSpokenPhonemeSSML(phoneme: string, word?: string): string {
+  const key = normalizeSoundKey(phoneme);
+  if (word) {
+    const wordOverride = SOUND_POP_WORD_CUE_OVERRIDES[word.trim().toLowerCase()]?.[key];
+    if (wordOverride) {
+      const lowerOverride = wordOverride.toLowerCase();
+      if (lowerOverride === 'ae') {
+        return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+      }
+      if (lowerOverride === 'aa') {
+        return '<sub alias="aa">a</sub>';
+      }
+      return `<sub alias="${lowerOverride}">${key.replace(/^(hard|short|soft|long)\s+/, '')}</sub>`;
+    }
+  }
+
+  const clean = key.replace(/^(hard|short|soft|long)\s+/, '');
+  if (clean === 'ae') {
+    return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+  }
   if (MULTI_OR_VOWEL_PHONEMES[clean]) {
     return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${clean}</sub>`;
   }
@@ -151,7 +202,13 @@ export function formatQuestionForTTS(levelNum: number, currentQuestion: any, tar
   if (!currentQuestion) return '';
 
   const rawSound = currentQuestion.targetSound || targetSound || '';
-  const soundSsml = getSpokenPhonemeSSML(rawSound);
+  const wordContext =
+    currentQuestion.word ||
+    (typeof currentQuestion.correctAnswer === 'string' &&
+    !['yes', 'no'].includes(currentQuestion.correctAnswer.trim().toLowerCase())
+      ? currentQuestion.correctAnswer
+      : undefined);
+  const soundSsml = getSpokenPhonemeSSML(rawSound, wordContext);
   const soundPart = `<break time="200ms"/>${soundSsml}<break time="200ms"/>`;
 
   if (levelNum === 1) {
@@ -197,30 +254,30 @@ export async function playAzureAudio(
 }
 
 /**
- * Position Pilot pronunciation-cue mappings for target phonetic sounds.
+ * Sound Pilot pronunciation-cue mappings for target phonetic sounds.
  * Maps visible notation keys to readable, child-friendly Azure TTS cues
  * (never alphabet letter names, no extra vowels on continuous consonants).
  */
-export const POSITION_PILOT_CUE_MAP: Record<string, string> = {
+export const SOUND_PILOT_CUE_MAP: Record<string, string> = {
   b: 'Buh',
   d: 'Duh',
   f: 'Fa',
   l: 'La',
   m: 'Ma',
   n: 'Na',
-  p: 'Puh',
-  r: 'Ruh',
+  p: 'Pa',
+  r: 'Rah',
   s: 'Sa',
   sh: 'Sha',
   th: 'Tha',
-  ch: 'Cha',
-  a: 'Aah',
-  ae: 'Ay',
+  ch: 'Chaa',
+  a: 'Aa',
+  ae: 'Ae',
   ai: 'Ay',
   'aɪ': 'Eye',
   e: 'Eh',
-  ee: 'Eee',
-  'iː': 'Eee',
+  ee: 'Eeh',
+  'iː': 'Eeh',
   i: 'Ih',
   'ɪ': 'Ih',
   o: 'Aww',
@@ -231,10 +288,34 @@ export const POSITION_PILOT_CUE_MAP: Record<string, string> = {
 };
 
 /**
- * Word-specific pronunciation cue overrides for Position Pilot where a single
- * visible notation (e.g. /o/, /u/, /e/) corresponds to a distinct vowel sound in that word.
+ * Word-specific pronunciation cue overrides for Sound Pilot where a single
+ * target sound (e.g. /a/, /o/, /u/, /e/) corresponds to a distinct vowel sound in that word.
  */
-export const POSITION_PILOT_WORD_CUE_OVERRIDES: Record<string, Record<string, string>> = {
+export const SOUND_PILOT_WORD_CUE_OVERRIDES: Record<string, Record<string, string>> = {
+  // /a/ context-dependent vowel cues: "aspect" and /æ/ words -> "Ae"; "ant" and open-a words -> "Aa"
+  aspect: { a: 'Ae', ae: 'Ae' },
+  splash: { a: 'Ae' },
+  brash: { a: 'Ae' },
+  ambit: { a: 'Ae' },
+  clamp: { a: 'Ae' },
+  shampoo: { a: 'Ae' },
+  arrow: { a: 'Ae' },
+  smack: { a: 'Ae' },
+  ran: { a: 'Ae' },
+  actor: { a: 'Ae' },
+  dragon: { a: 'Ae' },
+  ample: { a: 'Ae' },
+  spanner: { a: 'Ae' },
+  antler: { a: 'Ae' },
+  stand: { a: 'Ae' },
+  plan: { a: 'Ae' },
+  brand: { a: 'Ae' },
+  tackle: { a: 'Ae' },
+  ant: { a: 'Aa' },
+  yoga: { a: 'Aa' },
+  pizza: { a: 'Aa' },
+  // /ae/ silent-e word -> "Ay"
+  plane: { ae: 'Ay' },
   // /o/ long-o (/oʊ/) words -> "Oh" (while short-o words remain "Aww")
   over: { o: 'Oh' },
   open: { o: 'Oh' },
@@ -258,60 +339,78 @@ export const POSITION_PILOT_WORD_CUE_OVERRIDES: Record<string, Record<string, st
 };
 
 /**
- * Resolves the child-friendly spoken pronunciation cue for a Position Pilot target sound and word.
+ * Word-specific spoken text overrides for Sound Pilot so Azure Neural TTS pronounces
+ * loanwords with their intended /eɪ/ ending while preserving displayed uppercase spelling.
  */
-export function getPositionPilotPronunciationCue(targetSound: string, word?: string): string {
+export const SOUND_PILOT_WORD_SPOKEN_OVERRIDES: Record<string, string> = {
+  cafe: 'café',
+  resume: 'résumé',
+  cliche: 'cliché',
+};
+
+export function getSoundPilotSpokenWord(word: string): string {
+  const key = word.trim().toLowerCase();
+  return SOUND_PILOT_WORD_SPOKEN_OVERRIDES[key] || key;
+}
+
+/**
+ * Resolves the child-friendly spoken pronunciation cue for a Sound Pilot target sound and word.
+ */
+export function getSoundPilotPronunciationCue(targetSound: string, word?: string): string {
   const key = normalizeSoundKey(targetSound);
   if (word) {
     const wordKey = word.trim().toLowerCase();
-    const override = POSITION_PILOT_WORD_CUE_OVERRIDES[wordKey]?.[key];
+    const override = SOUND_PILOT_WORD_CUE_OVERRIDES[wordKey]?.[key];
     if (override) {
       return override;
     }
   }
-  if (POSITION_PILOT_CUE_MAP[key]) {
-    return POSITION_PILOT_CUE_MAP[key];
+  if (SOUND_PILOT_CUE_MAP[key]) {
+    return SOUND_PILOT_CUE_MAP[key];
   }
-  return getPronunciationCue(targetSound);
+  return getPronunciationCue(targetSound, word);
 }
 
 /**
- * Formats the visible Position Pilot question text using phonetic notation.
+ * Formats the visible Sound Pilot question text using the simple readable pronunciation cue.
  */
-export function formatPositionPilotVisibleQuestion(visiblePhoneticNotation: string, _word?: string): string {
-  const trimmed = visiblePhoneticNotation.trim();
-  const notation = trimmed.startsWith('/') && trimmed.endsWith('/') ? trimmed : `/${trimmed}/`;
-  return `Where do you hear the ${notation} sound?`;
+export function formatSoundPilotVisibleQuestion(cueOrNotation: string, word?: string): string {
+  const trimmed = cueOrNotation.trim();
+  const cue = trimmed.startsWith('/') && trimmed.endsWith('/')
+    ? getSoundPilotPronunciationCue(trimmed, word)
+    : trimmed;
+  return `Where do you hear the '${cue.toLowerCase()}' sound?`;
 }
 
 /**
- * Formats the spoken Azure TTS text for Position Pilot using the readable pronunciation cue
+ * Formats the spoken Azure TTS text for Sound Pilot using the readable pronunciation cue
  * so Azure speaks naturally without IPA symbols, letter names, or redundant word repetition.
  */
-export function formatPositionPilotSpokenQuestion(spokenPronunciationCue: string, _word?: string): string {
+export function formatSoundPilotSpokenQuestion(spokenPronunciationCue: string, _word?: string): string {
   const cue = spokenPronunciationCue.trim().toLowerCase();
   return `Where do you hear the ${cue} sound?`;
 }
 
 /**
  * Exact IPA phoneme mappings for Azure Neural TTS (<phoneme alphabet="ipa" ph="...">)
- * for fricatives, affricates, continuants, and vowels in Position Pilot so en-IN-NeerjaNeural
- * never mispronounces respelled cues like "shh" or "chuh".
- * Stops (/d/, /b/, /p/, /r/) retain their established readable cues ("duh", "buh", "puh", "ruh").
+ * for fricatives, affricates, continuants, and vowels in Sound Pilot so en-IN-NeerjaNeural
+ * never mispronounces respelled cues like "sha" or "ae".
+ * Stops (/d/, /b/, /p/, /r/, /k/, /g/) retain their established readable cues ("duh", "buh", "pa", "rah", "ka", "gah").
  */
-export const POSITION_PILOT_IPA_CUE_MAP: Record<string, string> = {
+export const SOUND_PILOT_IPA_CUE_MAP: Record<string, string> = {
   sha: 'ʃ',
-  cha: 'tʃ',
+  chaa: 'tʃ',
   tha: 'θ',
   fa: 'f',
   la: 'l',
   ma: 'm',
   na: 'n',
   sa: 's',
-  aah: 'æ',
+  aa: 'ɑː',
+  ae: 'æ',
   ay: 'eɪ',
   eh: 'ɛ',
-  eee: 'iː',
+  eeh: 'iː',
   ih: 'ɪ',
   aww: 'ɒ',
   oh: 'oʊ',
@@ -321,12 +420,12 @@ export const POSITION_PILOT_IPA_CUE_MAP: Record<string, string> = {
 };
 
 /**
- * Formats Position Pilot question audio as Azure SSML with <phoneme alphabet="ipa" ph="...">
- * for ambiguous digraphs/fricatives/affricates/vowels, and readable cues for stops.
+ * Formats Sound Pilot question audio as Azure SSML with <phoneme alphabet="ipa" ph="...">
+ * for digraphs/fricatives/affricates/vowels, and readable cues for stops.
  */
-export function formatPositionPilotTTSSSML(spokenPronunciationCue: string): string {
+export function formatSoundPilotTTSSSML(spokenPronunciationCue: string): string {
   const cue = spokenPronunciationCue.trim().toLowerCase();
-  const ipa = POSITION_PILOT_IPA_CUE_MAP[cue];
+  const ipa = SOUND_PILOT_IPA_CUE_MAP[cue];
   if (ipa) {
     return `Where do you hear the <phoneme alphabet="ipa" ph="${ipa}">${cue}</phoneme> sound?`;
   }

@@ -344,4 +344,37 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   assert.equal(updatedProgressors.length, 1);
   assert.ok(updatedProgressors[0].payload.completed_levels.includes('sound-sync-3'));
   assert.ok(updatedProgressors[0].payload.completed_levels.includes('sound-synk-3'));
+
+  // 6. Sound Pilot accepts legacy position-pilot-3 assignment and falls back cleanly on RLS 42501
+  dbProgressor.assigned_levels.push('position-pilot-3');
+  let sessionInsertAttempt = 0;
+  const origFrom = supabase.from;
+  supabase.from = ((table: string) => {
+    if (table === 'game_sessions') {
+      return {
+        insert: async (rows: any[]) => {
+          sessionInsertAttempt += 1;
+          if (sessionInsertAttempt === 1 && rows[0]?.game_id === 'sound-pilot') {
+            return { error: { code: '42501', message: 'row-level security policy violation' } };
+          }
+          insertedSessions.push(...rows);
+          return { error: null };
+        },
+      } as any;
+    }
+    return origFrom(table);
+  }) as any;
+
+  const pilotRes = await submitGameSession({
+    progressorId: 'PRG-TEST01',
+    gameId: 'sound-pilot',
+    level: 3,
+    score: 9,
+    totalQuestions: 10,
+    accuracy: 90,
+    timeTaken: '00:55',
+  });
+  assert.equal(pilotRes.success, true);
+  assert.equal(insertedSessions[1].game_id, 'position-pilot');
+  assert.ok(updatedProgressors[1].payload.completed_levels.includes('position-pilot-3'));
 });

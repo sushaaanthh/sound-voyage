@@ -1,18 +1,18 @@
 import {
-  formatPositionPilotSpokenQuestion,
-  formatPositionPilotTTSSSML,
-  formatPositionPilotVisibleQuestion,
-  getPositionPilotPronunciationCue,
+  formatSoundPilotSpokenQuestion,
+  formatSoundPilotTTSSSML,
+  formatSoundPilotVisibleQuestion,
+  getSoundPilotPronunciationCue,
 } from '@/utils/audioUtils';
 
-export interface PositionPilotRawQuestion {
+export interface SoundPilotRawQuestion {
   targetSound: string;
   word: string;
   position: 'START' | 'MIDDLE' | 'END' | string | string[];
   correctPosition?: 'START' | 'MIDDLE' | 'END' | string | string[];
 }
 
-export interface PositionPilotQuestion extends PositionPilotRawQuestion {
+export interface SoundPilotQuestion extends SoundPilotRawQuestion {
   visiblePhoneticNotation: string;
   spokenPronunciationCue: string;
   exampleWord: string;
@@ -22,17 +22,17 @@ export interface PositionPilotQuestion extends PositionPilotRawQuestion {
   spokenTTSSSML: string;
 }
 
-export interface PositionPilotRawLevel {
+export interface SoundPilotRawLevel {
   level: number;
-  questions: PositionPilotRawQuestion[];
+  questions: SoundPilotRawQuestion[];
 }
 
-export interface PositionPilotLevel {
+export interface SoundPilotLevel {
   level: number;
-  questions: PositionPilotQuestion[];
+  questions: SoundPilotQuestion[];
 }
 
-const rawPositionPilotData: PositionPilotRawLevel[] = [
+const rawSoundPilotData: SoundPilotRawLevel[] = [
   {
     level: 1,
     questions: [
@@ -42,7 +42,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'l', word: 'FILL', position: 'END' },
       { targetSound: 'd', word: 'MIDDLE', position: 'MIDDLE' },
       { targetSound: 'f', word: 'FAST', position: 'START' },
-      { targetSound: 'o', word: 'SHOP', position: 'MIDDLE' }, // Corrected phonetically from prompt text to match clinician underline
+      { targetSound: 'o', word: 'SHOP', position: 'MIDDLE' },
       { targetSound: 's', word: 'SNAKE', position: 'START' },
       { targetSound: 'ee', word: 'DEEP', position: 'MIDDLE' }
     ]
@@ -105,13 +105,13 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'd', word: 'MIND', position: 'END' },
       { targetSound: 'd', word: 'DELIVER', position: 'START' },
       { targetSound: 'd', word: 'WIND', position: 'END' },
-      { targetSound: 'd', word: 'DEED', position: 'END' }, // Using DEED for phonetics
+      { targetSound: 'd', word: 'SEED', position: 'END' },
       { targetSound: 'd', word: 'READ', position: 'END' },
       { targetSound: 'd', word: 'DRIVE', position: 'START' },
       { targetSound: 'd', word: 'FIDDLE', position: 'MIDDLE' },
       { targetSound: 'd', word: 'DRIFT', position: 'START' },
       { targetSound: 'd', word: 'EDIT', position: 'MIDDLE' },
-      
+
       // /p/ target sound questions
       { targetSound: 'p', word: 'PINE', position: 'START' },
       { targetSound: 'p', word: 'RIPPLE', position: 'MIDDLE' },
@@ -138,7 +138,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
   {
     level: 5,
     questions: [
-      // /m/ target sound questions
+      // Ma target sound questions
       { targetSound: 'm', word: 'AMID', position: 'MIDDLE' },
       { targetSound: 'm', word: 'MASK', position: 'START' },
       { targetSound: 'm', word: 'SWIM', position: 'END' },
@@ -160,7 +160,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'm', word: 'AMOUNT', position: 'MIDDLE' },
       { targetSound: 'm', word: 'ADMIT', position: 'MIDDLE' },
 
-      // /r/ target sound questions
+      // Rah target sound questions
       { targetSound: 'r', word: 'RED', position: 'START' },
       { targetSound: 'r', word: 'ARCH', position: 'MIDDLE' },
       { targetSound: 'r', word: 'RICH', position: 'START' },
@@ -186,7 +186,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
   {
     level: 6,
     questions: [
-      // /ch/ target sound
+      // Chaa target sound
       { targetSound: 'ch', word: 'SKETCH', position: 'END' },
       { targetSound: 'ch', word: 'PREACH', position: 'END' },
       { targetSound: 'ch', word: 'TEACHER', position: 'MIDDLE' },
@@ -197,7 +197,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'ch', word: 'CHEQUE', position: 'START' },
       { targetSound: 'ch', word: 'CHIME', position: 'START' },
       { targetSound: 'ch', word: 'REACHED', position: 'MIDDLE' },
-      // /ee/ target sound
+      // Eeh target sound
       { targetSound: 'ee', word: 'FEET', position: 'MIDDLE' },
       { targetSound: 'ee', word: 'DEEP', position: 'MIDDLE' },
       { targetSound: 'ee', word: 'EAT', position: 'START' },
@@ -208,7 +208,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'ee', word: 'SEA', position: 'END' },
       { targetSound: 'ee', word: 'ME', position: 'END' },
       { targetSound: 'ee', word: 'EAGER', position: 'START' },
-      // /a/ target sound
+      // Context-dependent /a/ target sound (Ae / Aa)
       { targetSound: 'a', word: 'BRASH', position: 'MIDDLE' },
       { targetSound: 'a', word: 'YOGA', position: 'END' },
       { targetSound: 'a', word: 'AMBIT', position: 'START' },
@@ -235,7 +235,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
   {
     level: 7,
     questions: [
-      // /ch/ target sound
+      // Chaa target sound
       { targetSound: 'ch', word: 'WATCHES', position: 'MIDDLE' },
       { targetSound: 'ch', word: 'CHAMBER', position: 'START' },
       { targetSound: 'ch', word: 'WRENCH', position: 'END' },
@@ -245,17 +245,17 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'ch', word: 'KITCHEN', position: 'MIDDLE' },
       { targetSound: 'ch', word: 'CHEESE', position: 'START' },
       { targetSound: 'ch', word: 'CHAMPION', position: 'START' },
-      // /ee/ target sound
+      // Eeh target sound
       { targetSound: 'ee', word: 'FEE', position: 'END' },
       { targetSound: 'ee', word: 'FEVER', position: 'MIDDLE' },
-      { targetSound: 'ee', word: 'SNEAKY', position: 'MIDDLE' },
+      { targetSound: 'ee', word: 'BEACH', position: 'MIDDLE' },
       { targetSound: 'ee', word: 'EMU', position: 'START' },
       { targetSound: 'ee', word: 'MEET', position: 'MIDDLE' },
       { targetSound: 'ee', word: 'KEY', position: 'END' },
       { targetSound: 'ee', word: 'EACH', position: 'START' },
       { targetSound: 'ee', word: 'HEAL', position: 'MIDDLE' },
       { targetSound: 'ee', word: 'ELITE', position: 'MIDDLE' },
-      // /a/ target sound
+      // Context-dependent /a/ target sound (Ae for ASPECT, etc.; Aa for PIZZA)
       { targetSound: 'a', word: 'PIZZA', position: 'END' },
       { targetSound: 'a', word: 'AMPLE', position: 'START' },
       { targetSound: 'a', word: 'SPANNER', position: 'MIDDLE' },
@@ -283,7 +283,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       // /ai/ target sound
       { targetSound: 'ai', word: 'AIM', position: 'START' },
       { targetSound: 'ai', word: 'SNAKE', position: 'MIDDLE' },
-      { targetSound: 'ai', word: 'AREA', position: 'START' },
+      { targetSound: 'ai', word: 'APRON', position: 'START' },
       { targetSound: 'ai', word: 'RAY', position: 'END' },
       { targetSound: 'ai', word: 'TRAY', position: 'END' },
       { targetSound: 'ai', word: 'AGING', position: 'START' },
@@ -353,7 +353,7 @@ const rawPositionPilotData: PositionPilotRawLevel[] = [
       { targetSound: 'ai', word: 'RAID', position: 'MIDDLE' },
       { targetSound: 'ai', word: 'SAY', position: 'END' },
       { targetSound: 'ai', word: 'ACRE', position: 'START' },
-      { targetSound: 'ai', word: 'MAY', position: 'MIDDLE' },
+      { targetSound: 'ai', word: 'CAKE', position: 'MIDDLE' },
       { targetSound: 'ai', word: 'ESCAPE', position: 'MIDDLE' },
       // /i/ target sound
       { targetSound: 'i', word: 'BUILT', position: 'MIDDLE' },
@@ -392,16 +392,16 @@ function toCorrectPosition(position: string | string[]): string | string[] {
   return position.toUpperCase() === 'START' ? 'BEGINNING' : position;
 }
 
-export const positionPilotData: PositionPilotLevel[] = rawPositionPilotData.map((level) => ({
+export const soundPilotData: SoundPilotLevel[] = rawSoundPilotData.map((level) => ({
   level: level.level,
   questions: level.questions.map((q) => {
     const visiblePhoneticNotation = toVisiblePhoneticNotation(q.targetSound);
-    const spokenPronunciationCue = getPositionPilotPronunciationCue(q.targetSound, q.word);
+    const spokenPronunciationCue = getSoundPilotPronunciationCue(q.targetSound, q.word);
     const exampleWord = q.word;
     const correctPosition = q.correctPosition ?? toCorrectPosition(q.position);
-    const visibleQuestionText = formatPositionPilotVisibleQuestion(visiblePhoneticNotation, q.word);
-    const spokenQuestionText = formatPositionPilotSpokenQuestion(spokenPronunciationCue, q.word);
-    const spokenTTSSSML = formatPositionPilotTTSSSML(spokenPronunciationCue);
+    const visibleQuestionText = formatSoundPilotVisibleQuestion(spokenPronunciationCue, q.word);
+    const spokenQuestionText = formatSoundPilotSpokenQuestion(spokenPronunciationCue, q.word);
+    const spokenTTSSSML = formatSoundPilotTTSSSML(spokenPronunciationCue);
 
     return {
       ...q,
