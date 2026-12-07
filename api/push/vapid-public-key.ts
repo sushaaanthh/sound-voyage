@@ -1,32 +1,5 @@
-const APP_ORIGIN = process.env.APP_ORIGIN || '';
-
-function resolveCorsOrigin(req: any): { allowed: boolean; originHeader: string | null } {
-  const rawOrigin = req.headers?.origin;
-  if (!rawOrigin || typeof rawOrigin !== 'string') {
-    return { allowed: true, originHeader: null };
-  }
-  const requestOrigin = rawOrigin.replace(/\/+$/, '');
-  const configured = APP_ORIGIN.split(',')
-    .map((o: string) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-
-  if (configured.length > 0) {
-    if (configured.includes(requestOrigin)) {
-      return { allowed: true, originHeader: requestOrigin };
-    }
-    const isProd = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
-    if (!isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin)) {
-      return { allowed: true, originHeader: requestOrigin };
-    }
-    return { allowed: false, originHeader: null };
-  }
-
-  const host = req.headers?.host;
-  if (host && (requestOrigin === `https://${host}` || requestOrigin === `http://${host}`)) {
-    return { allowed: true, originHeader: requestOrigin };
-  }
-  return { allowed: false, originHeader: null };
-}
+import { getVapidConfig } from '../_shared/env.js';
+import { applyCorsHeaders, resolveCorsOrigin } from '../_shared/http.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -35,9 +8,10 @@ export default async function handler(req: any, res: any) {
 
   const cors = resolveCorsOrigin(req);
   if (cors.originHeader) {
-    res.setHeader('Access-Control-Allow-Origin', cors.originHeader);
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    applyCorsHeaders(res, cors.originHeader, {
+      methods: 'GET, OPTIONS',
+      headers: 'Content-Type',
+    });
   }
 
   if (!cors.allowed) {
@@ -53,7 +27,7 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const publicKey = (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '').trim();
+  const { publicKey } = getVapidConfig();
   if (!publicKey) {
     return res.status(503).json({ error: 'Push notifications are not configured on the server' });
   }

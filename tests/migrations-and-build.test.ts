@@ -52,6 +52,14 @@ test('vercel.json configures CSP, HSTS, frame protection, and API no-referrer he
   assert.ok(map['Content-Security-Policy'].includes("script-src 'self'"));
   assert.ok(map['Content-Security-Policy'].includes("frame-ancestors 'none'"));
   assert.ok(map['Content-Security-Policy'].includes("object-src 'none'"));
+
+  const reportOnlyCsp = map['Content-Security-Policy-Report-Only'];
+  assert.ok(reportOnlyCsp, 'Candidate Report-Only CSP should be configured');
+  assert.ok(reportOnlyCsp.includes("default-src 'none'"));
+  assert.ok(reportOnlyCsp.includes("script-src 'self'"));
+  assert.ok(!reportOnlyCsp.includes("'unsafe-inline'"));
+  assert.ok(!reportOnlyCsp.includes("'unsafe-eval'"));
+  assert.ok(!reportOnlyCsp.includes('report-uri'));
 });
 
 test('index.html has no inline scripts and dist build contains no sourcemaps or leaked secrets', () => {

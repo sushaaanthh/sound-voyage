@@ -1,9 +1,10 @@
-import crypto from 'node:crypto';
+import { getSupabaseConfig } from './_shared/env.js';
+import { getRequestId } from './_shared/http.js';
 
 const HEALTH_TIMEOUT_MS = 3000;
 
 export default async function handler(req: any, res: any) {
-  const requestId = crypto.randomUUID().slice(0, 8);
+  const requestId = getRequestId(req).slice(0, 8);
   const startedAt = Date.now();
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -14,10 +15,9 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const supabaseUrl = (process.env.VITE_DB_URL || process.env.DB_URL || '').replace(/\/+$/, '');
-  const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
-  const ttsConfigured = Boolean(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION);
+  const { url: supabaseUrl, anonKey: supabaseAnonKey } = getSupabaseConfig();
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const ttsConfigured = Boolean(process.env.AZURE_SPEECH_KEY?.trim() && process.env.AZURE_SPEECH_REGION?.trim());
 
   let supabaseStatus: 'ok' | 'unconfigured' | 'error' = 'unconfigured';
 

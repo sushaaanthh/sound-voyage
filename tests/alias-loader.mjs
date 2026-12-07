@@ -15,6 +15,10 @@ function tryResolveBase(basePath) {
     `${basePath}.json`,
     path.join(basePath, 'index.ts'),
   ];
+  if (basePath.endsWith('.js')) {
+    const stem = basePath.slice(0, -3);
+    candidates.push(`${stem}.ts`, `${stem}.tsx`);
+  }
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       const resolvedUrl = pathToFileURL(candidate).href;

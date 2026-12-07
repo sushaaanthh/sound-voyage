@@ -1,13 +1,17 @@
 import crypto from 'node:crypto';
-import { createClient } from '@supabase/supabase-js';
-import type { ServerSupabaseClient } from '../_shared/supabase.js';
-
-const supabaseUrl = process.env.VITE_DB_URL || process.env.DB_URL || '';
-const supabaseAnonKey = process.env.VITE_DB_ANON_KEY || process.env.DB_ANON_KEY || '';
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const APP_ORIGIN = process.env.APP_ORIGIN || '';
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+import {
+  createServiceRoleClient,
+  createUserSupabaseClient,
+  extractBearerToken,
+} from '../_shared/auth.js';
+import { getSupabaseConfig, getUpstashConfig, getVapidConfig } from '../_shared/env.js';
+import { applyCorsHeaders, parseJsonObjectBody, resolveCorsOrigin } from '../_shared/http.js';
+import { dispatchWebPushBatch } from '../_shared/push.js';
+import {
+  consumeUserRateLimit,
+  recordApiTelemetryEvent,
+  type MemoryRateLimitEntry,
+} from '../_shared/rateLimit.js';
 
 const RATE_LIMIT_WINDOW_SEC = 60;
 const RATE_LIMIT_MAX_REQUESTS = 120;
@@ -17,163 +21,8 @@ const PUSH_CONCURRENCY = 8;
 const PUSH_MAX_BATCH = 250;
 const PUSH_BATCH_DEADLINE_MS = 18000;
 
-const memoryRateLimitStore = new Map<string, { count: number; resetAt: number }>();
-
-function checkMemoryRateLimit(key: string): { allowed: boolean; count: number; retryAfterSec: number } {
-  const now = Date.now();
-  if (memoryRateLimitStore.size > 500) {
-    for (const [k, v] of memoryRateLimitStore.entries()) {
-      if (v.resetAt <= now) memoryRateLimitStore.delete(k);
-    }
-  }
-  const existing = memoryRateLimitStore.get(key);
-  if (!existing || existing.resetAt <= now) {
-    memoryRateLimitStore.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_SEC * 1000 });
-    return { allowed: true, count: 1, retryAfterSec: 0 };
-  }
-  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return {
-      allowed: false,
-      count: existing.count,
-      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
-    };
-  }
-  existing.count += 1;
-  return { allowed: true, count: existing.count, retryAfterSec: 0 };
-}
-
-async function checkUpstashRateLimit(key: string): Promise<{ allowed: boolean; count: number; retryAfterSec: number } | null> {
-  if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
-  try {
-    const baseUrl = UPSTASH_URL.replace(/\/+$/, '');
-    const resp = await fetch(`${baseUrl}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${UPSTASH_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify([
-        ['INCR', key],
-        ['EXPIRE', key, RATE_LIMIT_WINDOW_SEC, 'NX'],
-        ['TTL', key],
-      ]),
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!resp.ok) return null;
-    const results = await resp.json();
-    const count = Number(results?.[0]?.result ?? 0);
-    const ttl = Math.max(1, Number(results?.[2]?.result ?? RATE_LIMIT_WINDOW_SEC));
-    if (!Number.isFinite(count) || count <= 0) return null;
-    return { allowed: count <= RATE_LIMIT_MAX_REQUESTS, count, retryAfterSec: ttl };
-  } catch {
-    return null;
-  }
-}
-
-function isProductionStrictRateLimit(): boolean {
-  return process.env.VERCEL_ENV === 'production' || process.env.ENFORCE_SHARED_RATE_LIMIT === 'true';
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  concurrency: number,
-  worker: (item: T) => Promise<void>
-): Promise<void> {
-  if (items.length === 0) return;
-  let index = 0;
-  const count = Math.min(concurrency, items.length);
-  const runners = Array.from({ length: count }, async () => {
-    while (index < items.length) {
-      const currentIndex = index++;
-      await worker(items[currentIndex]);
-    }
-  });
-  await Promise.all(runners);
-}
-
-async function recordAdminApiTelemetry(
-  outcome: 'success' | 'error' | 'rate_limited',
-  statusCode: number,
-  durationMs: number,
-  requestId: string,
-  errorCode?: string
-): Promise<void> {
-  try {
-    if (!supabaseUrl || !serviceRoleKey) return;
-    const adminClient = createClient<any>(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(2000) }),
-      },
-    });
-    await adminClient.rpc('record_api_telemetry_event', {
-      p_service: 'admin',
-      p_outcome: outcome,
-      p_status_code: statusCode,
-      p_duration_ms: durationMs,
-      p_error_code: errorCode ?? null,
-      p_request_id: requestId,
-    });
-  } catch {
-    // Non-fatal telemetry failure
-  }
-}
-
-async function checkAdminRateLimit(
-  userId: string,
-  client: ReturnType<typeof createClient<any>>
-): Promise<{ allowed: boolean; count: number; retryAfterSec: number; unavailable?: boolean }> {
-  const upstash = await checkUpstashRateLimit(`rl:admin:user:${userId}`);
-  if (upstash) return upstash;
-  try {
-    const { data, error } = await client.rpc('consume_api_rate_limit', {
-      p_endpoint: 'admin',
-      p_max_requests: RATE_LIMIT_MAX_REQUESTS,
-      p_window_seconds: RATE_LIMIT_WINDOW_SEC,
-    });
-    if (!error && data && typeof data.allowed === 'boolean') {
-      return {
-        allowed: data.allowed,
-        count: Number(data.count ?? 0),
-        retryAfterSec: Number(data.retry_after_sec ?? RATE_LIMIT_WINDOW_SEC),
-      };
-    }
-  } catch {
-    // Check strict production policy before local fallback
-  }
-  if (isProductionStrictRateLimit()) {
-    return { allowed: false, count: 0, retryAfterSec: 15, unavailable: true };
-  }
-  return checkMemoryRateLimit(`admin:${userId}`);
-}
-
-function resolveCorsOrigin(req: any): { allowed: boolean; originHeader: string | null } {
-  const rawOrigin = req.headers?.origin;
-  if (!rawOrigin || typeof rawOrigin !== 'string') {
-    return { allowed: true, originHeader: null };
-  }
-  const requestOrigin = rawOrigin.replace(/\/+$/, '');
-  const configured = APP_ORIGIN.split(',')
-    .map((o: string) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-
-  if (configured.length > 0) {
-    if (configured.includes(requestOrigin)) {
-      return { allowed: true, originHeader: requestOrigin };
-    }
-    const isProd = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
-    if (!isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin)) {
-      return { allowed: true, originHeader: requestOrigin };
-    }
-    return { allowed: false, originHeader: null };
-  }
-
-  const host = req.headers?.host;
-  if (host && (requestOrigin === `https://${host}` || requestOrigin === `http://${host}`)) {
-    return { allowed: true, originHeader: requestOrigin };
-  }
-  return { allowed: false, originHeader: null };
-}
+const ALLOWED_ANNOUNCEMENT_ROLES = new Set(['all', 'practitioner', 'parent', 'progressor']);
+const memoryRateLimitStore = new Map<string, MemoryRateLimitEntry>();
 
 function getActionFromReq(req: any): string {
   const qAction = req.query?.action;
@@ -200,90 +49,17 @@ function getTokenAal(token: string): string {
   }
 }
 
-function isValidPushEndpoint(endpoint: unknown): endpoint is string {
-  if (typeof endpoint !== 'string' || endpoint.length < 12 || endpoint.length > 2048) return false;
-  try {
-    const parsed = new URL(endpoint);
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return !(
-      host === 'localhost' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^127\./.test(host) ||
-      /^10\./.test(host) ||
-      /^169\.254\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-    );
-  } catch {
-    return false;
-  }
-}
-
-function buildVapidAuthHeader(
-  endpoint: string,
-  subject: string,
-  vapidPublicKey: string,
-  vapidPrivateKey: string
-): string {
-  const pubBuf = Buffer.from(vapidPublicKey, 'base64url');
-  const privBuf = Buffer.from(vapidPrivateKey, 'base64url');
-  const audience = new URL(endpoint).origin;
-  const headerB64 = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'ES256' })).toString('base64url');
-  const payloadB64 = Buffer.from(
-    JSON.stringify({ aud: audience, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: subject })
-  ).toString('base64url');
-  const unsignedToken = `${headerB64}.${payloadB64}`;
-  const privateKeyObj = crypto.createPrivateKey({
-    key: {
-      kty: 'EC',
-      crv: 'P-256',
-      x: pubBuf.subarray(1, 33).toString('base64url'),
-      y: pubBuf.subarray(33, 65).toString('base64url'),
-      d: privBuf.toString('base64url'),
-    },
-    format: 'jwk',
-  });
-  const signature = crypto.sign('sha256', Buffer.from(unsignedToken, 'utf8'), {
-    key: privateKeyObj,
-    dsaEncoding: 'ieee-p1363',
-  });
-  return `vapid t=${unsignedToken}.${signature.toString('base64url')}, k=${vapidPublicKey}`;
-}
-
-function encryptWebPushPayload(plaintext: string, p256dhBase64Url: string, authBase64Url: string): Buffer {
-  const uaPublic = Buffer.from(p256dhBase64Url, 'base64url');
-  const authSecret = Buffer.from(authBase64Url, 'base64url');
-  const localEcdh = crypto.createECDH('prime256v1');
-  localEcdh.generateKeys();
-  const asPublic = localEcdh.getPublicKey();
-  const ecdhSecret = localEcdh.computeSecret(uaPublic);
-  const salt = crypto.randomBytes(16);
-  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0', 'utf8'), uaPublic, asPublic]);
-  const ikm = Buffer.from(crypto.hkdfSync('sha256', ecdhSecret, authSecret, keyInfo, 32));
-  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0', 'utf8'), 16));
-  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0', 'utf8'), 12));
-  const paddedPlaintext = Buffer.concat([Buffer.from(plaintext, 'utf8'), Buffer.from([0x02])]);
-  const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce);
-  const ciphertext = Buffer.concat([cipher.update(paddedPlaintext), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  const recordSizeBuf = Buffer.alloc(4);
-  recordSizeBuf.writeUInt32BE(4096, 0);
-  return Buffer.concat([salt, recordSizeBuf, Buffer.from([asPublic.length]), asPublic, ciphertext, authTag]);
-}
-
 function getConfigSummary() {
+  const { url: supabaseUrl, serviceRoleKey } = getSupabaseConfig();
+  const { url: upstashUrl, token: upstashToken } = getUpstashConfig();
+  const { publicKey, privateKey } = getVapidConfig();
+
   return {
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    ttsConfigured: Boolean(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION),
-    vapidConfigured: Boolean(
-      (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY) && process.env.VAPID_PRIVATE_KEY
-    ),
-    upstashConfigured: Boolean(UPSTASH_URL && UPSTASH_TOKEN),
-    serviceRoleConfigured: Boolean(serviceRoleKey),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    ttsConfigured: Boolean(process.env.AZURE_SPEECH_KEY?.trim() && process.env.AZURE_SPEECH_REGION?.trim()),
+    vapidConfigured: Boolean(publicKey && privateKey),
+    upstashConfigured: Boolean(upstashUrl && upstashToken),
+    serviceRoleConfigured: Boolean(supabaseUrl && serviceRoleKey),
   };
 }
 
@@ -300,9 +76,10 @@ export default async function handler(req: any, res: any) {
 
   const cors = resolveCorsOrigin(req);
   if (cors.originHeader) {
-    res.setHeader('Access-Control-Allow-Origin', cors.originHeader);
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    applyCorsHeaders(res, cors.originHeader, {
+      methods: 'GET, POST, PATCH, OPTIONS',
+      headers: 'Content-Type, Authorization',
+    });
   }
 
   if (!cors.allowed) {
@@ -322,25 +99,33 @@ export default async function handler(req: any, res: any) {
   if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const token = authHeader.slice(7).trim();
-  if (!supabaseUrl || !supabaseAnonKey || token.split('.').length !== 3 || token.length > 4096) {
+  const token = extractBearerToken(req);
+  const { url: supabaseUrl, anonKey: supabaseAnonKey, serviceRoleKey } = getSupabaseConfig();
+  if (!token || !supabaseUrl || !supabaseAnonKey) {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  const client: ServerSupabaseClient = createClient<any>(supabaseUrl, supabaseAnonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      headers: { Authorization: `Bearer ${token}` },
-      fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(AUTH_TIMEOUT_MS) }),
-    },
-  });
+  const client = createUserSupabaseClient(token, AUTH_TIMEOUT_MS);
+  if (!client) {
+    return res.status(401).json({ error: 'Invalid or expired session' });
+  }
 
   const { data: { user }, error: userError } = await client.auth.getUser(token);
   if (userError || !user) {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  const limit = await checkAdminRateLimit(user.id, client);
+  const limit = await consumeUserRateLimit({
+    upstashKey: `rl:admin:user:${user.id}`,
+    endpointScope: 'admin',
+    userId: user.id,
+    token,
+    maxRequests: RATE_LIMIT_MAX_REQUESTS,
+    windowSeconds: RATE_LIMIT_WINDOW_SEC,
+    memoryStore: memoryRateLimitStore,
+    timeoutMs: AUTH_TIMEOUT_MS,
+    warnPrefix: '[ADMIN]',
+  });
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
   if (limit.unavailable) {
@@ -349,7 +134,13 @@ export default async function handler(req: any, res: any) {
   }
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));
-    await recordAdminApiTelemetry('rate_limited', 429, Date.now() - startedAt, requestId);
+    await recordApiTelemetryEvent({
+      service: 'admin',
+      outcome: 'rate_limited',
+      statusCode: 429,
+      durationMs: Date.now() - startedAt,
+      requestId,
+    });
     console.warn(JSON.stringify({ ts: new Date().toISOString(), endpoint: `/api/admin/${action}`, service: 'admin', event: 'rate_limited', requestId, status: 429, durationMs: Date.now() - startedAt }));
     return res.status(429).json({ error: 'Rate limit exceeded' });
   }
@@ -387,7 +178,11 @@ export default async function handler(req: any, res: any) {
   }
 
   if (action === 'auth-event' && req.method === 'POST') {
-    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const parsedBody = parseJsonObjectBody(req, { maxBytes: 8 * 1024 });
+    if (!parsedBody.ok) {
+      return res.status(parsedBody.status).json({ error: parsedBody.error });
+    }
+    const body = parsedBody.data;
     const eventType = typeof body.actionType === 'string' ? body.actionType : '';
     if (!['admin_login_success', 'admin_logout', 'mfa_enrolled'].includes(eventType)) {
       return res.status(400).json({ error: 'Invalid auth audit action' });
@@ -447,8 +242,12 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'PATCH') {
-      const body = req.body && typeof req.body === 'object' ? req.body : null;
-      if (!body || !['activate', 'deactivate'].includes(body.action)) {
+      const parsedBody = parseJsonObjectBody(req, { maxBytes: 16 * 1024 });
+      if (!parsedBody.ok) {
+        return res.status(parsedBody.status).json({ error: parsedBody.error });
+      }
+      const body = parsedBody.data;
+      if (!['activate', 'deactivate'].includes(body.action)) {
         return res.status(400).json({ error: 'Invalid status update payload' });
       }
       const isActive = body.action === 'activate';
@@ -465,8 +264,12 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'POST') {
-      const body = req.body && typeof req.body === 'object' ? req.body : null;
-      if (!body || !['request', 'approve', 'execute'].includes(body.action)) {
+      const parsedBody = parseJsonObjectBody(req, { maxBytes: 16 * 1024 });
+      if (!parsedBody.ok) {
+        return res.status(parsedBody.status).json({ error: parsedBody.error });
+      }
+      const body = parsedBody.data;
+      if (!['request', 'approve', 'execute'].includes(body.action)) {
         return res.status(400).json({ error: 'Invalid deletion workflow payload' });
       }
       const role = String(body.role || '');
@@ -512,9 +315,12 @@ export default async function handler(req: any, res: any) {
         let authUserDeleted = false;
         if (authUid) {
           try {
-            const adminClient: ServerSupabaseClient = createClient<any>(supabaseUrl, serviceRoleKey, {
-              auth: { persistSession: false, autoRefreshToken: false },
-            });
+            const adminClient = createServiceRoleClient(AUTH_TIMEOUT_MS);
+            if (!adminClient) {
+              return res.status(503).json({
+                error: 'Server administration credentials are required to delete authentication accounts. No records were modified.',
+              });
+            }
             const { error: delAuthErr } = await adminClient.auth.admin.deleteUser(authUid);
             if (delAuthErr) {
               const status = (delAuthErr as { status?: number }).status;
@@ -617,13 +423,20 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'POST') {
-      const body = req.body && typeof req.body === 'object' ? req.body : null;
-      const title = typeof body?.title === 'string' ? body.title.trim() : '';
-      const msgBody = typeof body?.body === 'string' ? body.body.trim() : '';
-      const targetRole = typeof body?.targetRole === 'string' ? body.targetRole : 'all';
+      const parsedBody = parseJsonObjectBody(req, { maxBytes: 16 * 1024 });
+      if (!parsedBody.ok) {
+        return res.status(parsedBody.status).json({ error: parsedBody.error });
+      }
+      const body = parsedBody.data;
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const msgBody = typeof body.body === 'string' ? body.body.trim() : '';
+      const targetRole = typeof body.targetRole === 'string' ? body.targetRole.trim().toLowerCase() : 'all';
 
       if (!title || !msgBody || title.length > 120 || msgBody.length > 240) {
         return res.status(400).json({ error: 'Valid announcement title (<=120) and body (<=240) are required' });
+      }
+      if (!ALLOWED_ANNOUNCEMENT_ROLES.has(targetRole)) {
+        return res.status(400).json({ error: 'Invalid announcement targetRole' });
       }
 
       const { data: created, error: createErr } = await client.rpc('admin_create_announcement', {
@@ -647,10 +460,7 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      const vapidPublicKey = (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '').trim();
-      const vapidPrivateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-      const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:support@samvidhpsychservices.org').trim();
-
+      const { publicKey: vapidPublicKey, privateKey: vapidPrivateKey, subject: vapidSubject } = getVapidConfig();
       const { data: config } = await client.rpc('get_public_platform_config');
       const pushEnabled = config?.push_notifications_enabled ?? true;
 
@@ -659,68 +469,38 @@ export default async function handler(req: any, res: any) {
       let expiredRemoved = 0;
 
       if (pushEnabled && vapidPublicKey && vapidPrivateKey && targets.length > 0) {
-        await runWithConcurrency(targets, PUSH_CONCURRENCY, async (sub: any) => {
-          if (!isValidPushEndpoint(sub.endpoint)) {
-            failed += 1;
-            return;
-          }
-          const destUrl =
-            sub.recipient_role === 'practitioner'
-              ? '/practitioner'
-              : sub.recipient_role === 'parent'
-                ? '/parent'
-                : '/';
-          const payload = JSON.stringify({
+        const result = await dispatchWebPushBatch({
+          targets,
+          buildPayload: (sub: any) => ({
             title,
             body: msgBody,
-            url: destUrl,
+            url:
+              sub.recipient_role === 'practitioner'
+                ? '/practitioner'
+                : sub.recipient_role === 'parent'
+                  ? '/parent'
+                  : '/',
             tag: `sv-announcement-${created.announcement_id}`,
-          });
-
-          let delivered = false;
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            if (attempt > 0 && Date.now() - startedAt > PUSH_BATCH_DEADLINE_MS) {
-              break;
-            }
-            try {
-              const encrypted = encryptWebPushPayload(payload, sub.p256dh, sub.auth);
-              const vapidAuth = buildVapidAuthHeader(sub.endpoint, vapidSubject, vapidPublicKey, vapidPrivateKey);
-              const pushRes = await fetch(sub.endpoint, {
-                method: 'POST',
-                headers: {
-                  Authorization: vapidAuth,
-                  'Content-Type': 'application/octet-stream',
-                  'Content-Encoding': 'aes128gcm',
-                  TTL: '86400',
-                  Urgency: 'normal',
-                },
-                body: new Uint8Array(encrypted),
-                signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
-              });
-              if (pushRes.status === 404 || pushRes.status === 410) {
-                const { data: pruned } = await client.rpc('prune_expired_push_subscription', {
-                  p_subscription_id: sub.subscription_id,
-                  p_endpoint: sub.endpoint,
-                });
-                if (pruned) expiredRemoved += 1;
-                break;
-              }
-              if (pushRes.ok) {
-                delivered = true;
-                break;
-              }
-              const isTransient = pushRes.status === 429 || pushRes.status >= 500;
-              if (!isTransient || attempt === 1) break;
-              await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 150)));
-            } catch {
-              if (attempt === 1) break;
-              await new Promise((r) => setTimeout(r, 200 + Math.floor(Math.random() * 150)));
-            }
-          }
-
-          if (delivered) sent += 1;
-          else failed += 1;
+          }),
+          vapidPublicKey,
+          vapidPrivateKey,
+          vapidSubject,
+          onPruneExpired: async (sub: any) => {
+            const { data: pruned } = await client.rpc('prune_expired_push_subscription', {
+              p_subscription_id: sub.subscription_id,
+              p_endpoint: sub.endpoint,
+            });
+            return Boolean(pruned);
+          },
+          startedAt,
+          concurrency: PUSH_CONCURRENCY,
+          timeoutMs: PUSH_TIMEOUT_MS,
+          deadlineMs: PUSH_BATCH_DEADLINE_MS,
         });
+
+        sent = result.sent;
+        failed = result.failed;
+        expiredRemoved = result.expiredRemoved;
 
         try {
           await client.rpc('record_push_delivery_log', {
@@ -766,7 +546,7 @@ export default async function handler(req: any, res: any) {
   if (action === 'health' && req.method === 'GET') {
     let supabaseStatus: 'ok' | 'error' = 'error';
     try {
-      const resp = await fetch(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/health`, {
+      const resp = await fetch(`${supabaseUrl}/auth/v1/health`, {
         headers: { apikey: supabaseAnonKey },
         signal: AbortSignal.timeout(3000),
       });
@@ -822,8 +602,12 @@ export default async function handler(req: any, res: any) {
     }
 
     if (req.method === 'PATCH') {
-      const body = req.body && typeof req.body === 'object' ? req.body : null;
-      if (!body || typeof body.maintenanceMode !== 'boolean' || typeof body.pushNotificationsEnabled !== 'boolean') {
+      const parsedBody = parseJsonObjectBody(req, { maxBytes: 16 * 1024 });
+      if (!parsedBody.ok) {
+        return res.status(parsedBody.status).json({ error: parsedBody.error });
+      }
+      const body = parsedBody.data;
+      if (typeof body.maintenanceMode !== 'boolean' || typeof body.pushNotificationsEnabled !== 'boolean') {
         return res.status(400).json({ error: 'Invalid settings payload' });
       }
       const enabledGames = Array.isArray(body.enabledGames) ? body.enabledGames.map(String) : [];

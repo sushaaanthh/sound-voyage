@@ -399,3 +399,53 @@ test('Push dispatcher fails closed (503) in production if shared deduplication s
 
   assert.equal(res.statusCode, 503);
 });
+
+test('SSRF push endpoint validator blocks IPv6 private/loopback/mapped/NAT64, obfuscated IPs, credentials, and bad ports', () => {
+  const blocked = [
+    'http://fcm.googleapis.com/send/1',
+    'https://localhost/push',
+    'https://sub.localhost/push',
+    'https://service.local/push',
+    'https://internal-api.internal/push',
+    'https://printer.localdomain/push',
+    'https://metadata/computeMetadata/v1/',
+    'https://metadata.google.internal/computeMetadata/v1/',
+    'https://127.0.0.1/push',
+    'https://0.0.0.0/push',
+    'https://10.0.0.1/push',
+    'https://172.16.0.1/push',
+    'https://192.168.1.1/push',
+    'https://100.64.0.1/push',
+    'https://169.254.169.254/latest/meta-data',
+    'https://0x7f000001/push',
+    'https://2130706433/push',
+    'https://[::1]/push',
+    'https://[::]/push',
+    'https://[fc00::1]/push',
+    'https://[fd12:3456::1]/push',
+    'https://[fe80::1]/push',
+    'https://[::ffff:127.0.0.1]/push',
+    'https://[::ffff:10.0.0.1]/push',
+    'https://[::ffff:169.254.169.254]/push',
+    'https://[::ffff:7f00:1]/push',
+    'https://[64:ff9b::127.0.0.1]/push',
+    'https://fcm.googleapis.com:8443/fcm/send/1',
+    'https://user:pass@fcm.googleapis.com/fcm/send/1',
+    'https://intranet/push',
+  ];
+
+  for (const url of blocked) {
+    assert.equal(isValidPushEndpoint(url), false, `Expected blocked push endpoint: ${url}`);
+  }
+
+  const allowed = [
+    'https://fcm.googleapis.com/fcm/send/abc123',
+    'https://fcm.googleapis.com:443/fcm/send/abc123',
+    'https://updates.push.services.mozilla.com/wpush/v2/token',
+    'https://web.push.apple.com/QAbcd123',
+  ];
+
+  for (const url of allowed) {
+    assert.equal(isValidPushEndpoint(url), true, `Expected allowed push endpoint: ${url}`);
+  }
+});

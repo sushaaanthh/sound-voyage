@@ -748,3 +748,68 @@ test('TTS pre-auth rate limiter reports safe provider diagnostics and keeps prod
 
   t.after(restoreEnv);
 });
+
+test('getTrustedClientIp normalizes valid IPv4/IPv6, ignores spoofed X-Forwarded-For, and rejects invalid headers', async () => {
+  const { getTrustedClientIp, normalizeIpCandidate } = await import('../api/_shared/clientIp.ts');
+  const { parseJsonObjectBody } = await import('../api/_shared/http.ts');
+
+  // 1. Spoofed X-Forwarded-For alone is never trusted
+  assert.equal(
+    getTrustedClientIp({
+      headers: { 'x-forwarded-for': '198.51.100.99' },
+      socket: { remoteAddress: '203.0.113.10' },
+    }),
+    '203.0.113.10'
+  );
+
+  // 2. Trusted Vercel header takes precedence over socket & XFF
+  assert.equal(
+    getTrustedClientIp({
+      headers: {
+        'x-forwarded-for': '1.2.3.4',
+        'x-vercel-forwarded-for': '203.0.113.25',
+      },
+      socket: { remoteAddress: '10.0.0.1' },
+    }),
+    '203.0.113.25'
+  );
+
+  // 3. IPv4-mapped IPv6 unwraps cleanly to IPv4, IPv6 brackets/ports/zones normalize cleanly
+  assert.equal(normalizeIpCandidate('::ffff:203.0.113.5'), '203.0.113.5');
+  assert.equal(normalizeIpCandidate('[2001:db8::1]:443'), '2001:db8::1');
+  assert.equal(normalizeIpCandidate('203.0.113.8:54321'), '203.0.113.8');
+  assert.equal(normalizeIpCandidate('fe80::1%eth0'), 'fe80::1');
+
+  // 4. Malformed / forged multi-entry x-real-ip falls back safely
+  assert.equal(
+    getTrustedClientIp({
+      headers: { 'x-real-ip': '198.51.100.1, 203.0.113.2' },
+      socket: { remoteAddress: '198.51.100.44' },
+    }),
+    '198.51.100.44'
+  );
+  assert.equal(
+    getTrustedClientIp({
+      headers: { 'x-real-ip': 'not-an-ip\r\nX-Injected: 1' },
+    }),
+    'unknown'
+  );
+
+  // 5. Shared JSON parser handles string JSON and rejects malformed JSON, arrays, and wrong Content-Type
+  assert.deepEqual(
+    parseJsonObjectBody({ headers: { 'content-type': 'application/json' }, body: '{"prompt":"hello"}' }),
+    { ok: true, data: { prompt: 'hello' } }
+  );
+  assert.equal(
+    parseJsonObjectBody({ headers: { 'content-type': 'text/plain' }, body: '{}' }).status,
+    415
+  );
+  assert.equal(
+    parseJsonObjectBody({ headers: { 'content-type': 'application/json' }, body: '{bad json' }).status,
+    400
+  );
+  assert.equal(
+    parseJsonObjectBody({ headers: { 'content-type': 'application/json' }, body: ['a'] }).status,
+    400
+  );
+});

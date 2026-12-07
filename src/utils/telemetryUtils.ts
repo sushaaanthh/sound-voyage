@@ -13,20 +13,85 @@ export interface GameSessionParams {
   timeTaken: string | number;
 }
 
+const ALLOWED_PARAM_KEYS = new Set([
+  'progressorId',
+  'gameId',
+  'level',
+  'score',
+  'totalQuestions',
+  'accuracy',
+  'timeTaken',
+]);
+
+const PROGRESSOR_ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
+
+function isLegacyPilotRlsError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error || error.code !== '42501') return false;
+  if (!error.message) return true;
+  return /row-level security|policy|permission/i.test(error.message);
+}
+
 export async function submitGameSession(params: GameSessionParams) {
   try {
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
+      return { success: false, error: { message: 'Invalid session payload' } };
+    }
+
+    for (const key of Object.keys(params)) {
+      if (!ALLOWED_PARAM_KEYS.has(key)) {
+        return { success: false, error: { message: 'Unexpected field in session payload' } };
+      }
+    }
+
     if (params.progressorId === 'demo') {
       return { success: true };
     }
+
+    if (typeof params.progressorId !== 'string' || !PROGRESSOR_ID_PATTERN.test(params.progressorId.trim())) {
+      return { success: false, error: { message: 'Invalid progressor identifier' } };
+    }
+    const cleanProgressorId = params.progressorId.trim();
 
     if (!isValidGameId(params.gameId)) {
       return { success: false, error: { message: 'Invalid game identifier' } };
     }
 
-    const levelNum = Math.floor(Number(params.level));
-    if (!Number.isFinite(levelNum) || levelNum < 1 || levelNum > 20) {
+    const rawLevel = Number(params.level);
+    const levelNum = Math.floor(rawLevel);
+    if (!Number.isFinite(rawLevel) || levelNum < 1 || levelNum > 20) {
       return { success: false, error: { message: 'Invalid level number' } };
     }
+
+    const rawTotalQuestions = Number(params.totalQuestions);
+    const clampedTotalQuestions = Math.floor(rawTotalQuestions);
+    if (!Number.isFinite(rawTotalQuestions) || clampedTotalQuestions < 1 || clampedTotalQuestions > 500) {
+      return { success: false, error: { message: 'Invalid total questions count' } };
+    }
+
+    const rawScore = Number(params.score);
+    const maxAllowedScore = params.gameId === 'sound-trail' ? Math.max(10, clampedTotalQuestions) : clampedTotalQuestions;
+    if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > maxAllowedScore) {
+      return { success: false, error: { message: 'Invalid session score' } };
+    }
+    const sanitizedScore = params.gameId === 'sound-trail' ? Number(rawScore.toFixed(2)) : Math.floor(rawScore);
+
+    const rawAccuracy = Number(params.accuracy);
+    if (!Number.isFinite(rawAccuracy)) {
+      return { success: false, error: { message: 'Invalid accuracy value' } };
+    }
+    const clampedAccuracy = Math.max(0, Math.min(100, rawAccuracy));
+
+    if (typeof params.timeTaken === 'number') {
+      if (!Number.isFinite(params.timeTaken) || params.timeTaken < 0 || params.timeTaken > 86400) {
+        return { success: false, error: { message: 'Invalid time taken' } };
+      }
+    } else if (typeof params.timeTaken !== 'string' || params.timeTaken.trim().length === 0) {
+      return { success: false, error: { message: 'Invalid time taken' } };
+    }
+    const sanitizedTimeTaken = String(params.timeTaken)
+      .replace(/[\x00-\x1F\x7F]/g, '')
+      .trim()
+      .slice(0, 32);
 
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
@@ -36,7 +101,7 @@ export async function submitGameSession(params: GameSessionParams) {
     const { data: profile, error: profileError } = await supabase
       .from('progressors')
       .select('auth_user_id, completed_levels, assigned_levels')
-      .eq('id', params.progressorId)
+      .eq('id', cleanProgressorId)
       .maybeSingle();
 
     if (profileError || !profile) {
@@ -47,9 +112,9 @@ export async function submitGameSession(params: GameSessionParams) {
       return { success: false, error: { message: 'Unauthorized: not your progressor' } };
     }
 
-    const currentCompleted = Array.isArray(profile.completed_levels)
-      ? profile.completed_levels.map(String)
-      : [];
+    const currentCompleted = Array.from(
+      new Set(Array.isArray(profile.completed_levels) ? profile.completed_levels.map(String) : [])
+    );
     const currentAssigned = Array.isArray(profile.assigned_levels)
       ? profile.assigned_levels.map(String)
       : [];
@@ -58,35 +123,25 @@ export async function submitGameSession(params: GameSessionParams) {
       return { success: false, error: { message: 'Unauthorized: level not assigned' } };
     }
 
-    const clampedAccuracy = Math.max(0, Math.min(100, Number(params.accuracy) || 0));
-    const clampedScore = Math.max(0, Number(params.score) || 0);
-    const clampedTotalQuestions = Math.max(1, Math.floor(Number(params.totalQuestions) || 1));
-    const sanitizedTimeTaken = String(params.timeTaken ?? '00:00').slice(0, 32);
+    const sessionPayload = {
+      progressor_id: cleanProgressorId,
+      game_id: params.gameId,
+      level: levelNum,
+      score: sanitizedScore,
+      total_questions: clampedTotalQuestions,
+      accuracy: clampedAccuracy,
+      time_taken: sanitizedTimeTaken,
+    };
 
-    let { error: insertError } = await supabase.from('game_sessions').insert([
-      {
-        progressor_id: params.progressorId,
-        game_id: params.gameId,
-        level: levelNum,
-        score: clampedScore,
-        total_questions: clampedTotalQuestions,
-        accuracy: clampedAccuracy,
-        time_taken: sanitizedTimeTaken
-      }
-    ]);
+    let { error: insertError } = await supabase.from('game_sessions').insert([sessionPayload]);
 
-    // Backward compatibility: if DB RLS still only allows legacy 'position-pilot', persist under the legacy ID cleanly
-    if (insertError?.code === '42501' && params.gameId === 'sound-pilot') {
+    // Backward compatibility: fall back to 'position-pilot' ONLY on RLS 42501 policy rejection
+    if (params.gameId === 'sound-pilot' && isLegacyPilotRlsError(insertError)) {
       const retry = await supabase.from('game_sessions').insert([
         {
-          progressor_id: params.progressorId,
+          ...sessionPayload,
           game_id: 'position-pilot',
-          level: levelNum,
-          score: clampedScore,
-          total_questions: clampedTotalQuestions,
-          accuracy: clampedAccuracy,
-          time_taken: sanitizedTimeTaken
-        }
+        },
       ]);
       insertError = retry.error;
     }
@@ -98,7 +153,7 @@ export async function submitGameSession(params: GameSessionParams) {
     }
 
     if (clampedAccuracy >= 60) {
-      void triggerPushNotification('progress_update', { progressorId: params.progressorId });
+      void triggerPushNotification('progress_update', { progressorId: cleanProgressorId });
     }
 
     if (clampedAccuracy > 70) {
@@ -140,7 +195,7 @@ export async function submitGameSession(params: GameSessionParams) {
         const { error: updateError } = await supabase
           .from('progressors')
           .update({ completed_levels: nextCompleted })
-          .eq('id', params.progressorId);
+          .eq('id', cleanProgressorId);
 
         if (updateError) {
           console.error('Failed to update completed_levels in database:', updateError.message);

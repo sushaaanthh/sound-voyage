@@ -378,3 +378,191 @@ test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/
   assert.equal(insertedSessions[1].game_id, 'position-pilot');
   assert.ok(updatedProgressors[1].payload.completed_levels.includes('position-pilot-3'));
 });
+
+test('Sound Pilot backward compatibility and telemetry validation enforce strict rules', async (t) => {
+  const originalGetUser = supabase.auth.getUser;
+  const originalFrom = supabase.from;
+
+  const progressorState = {
+    id: 'PRG-PILOT1',
+    auth_user_id: 'pilot-user-1',
+    completed_levels: ['sound-pilot-1', 'position-pilot-1'],
+    assigned_levels: ['sound-pilot-3', 'position-pilot-4', 'sound-trail-3'],
+  };
+
+  let insertedRows: any[] = [];
+  let updatedLevelsPayloads: string[][] = [];
+  let insertHandler: (rows: any[]) => Promise<{ error: any }> = async (rows) => {
+    insertedRows.push(...rows);
+    return { error: null };
+  };
+
+  supabase.auth.getUser = (async () => ({
+    data: { user: { id: 'pilot-user-1' } as any },
+    error: null,
+  })) as any;
+
+  supabase.from = ((table: string) => {
+    if (table === 'progressors') {
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                auth_user_id: progressorState.auth_user_id,
+                completed_levels: [...progressorState.completed_levels],
+                assigned_levels: [...progressorState.assigned_levels],
+              },
+              error: null,
+            }),
+          }),
+        }),
+        update: (payload: any) => ({
+          eq: async () => {
+            updatedLevelsPayloads.push(payload.completed_levels);
+            progressorState.completed_levels = [...payload.completed_levels];
+            return { error: null };
+          },
+        }),
+      } as any;
+    }
+    if (table === 'game_sessions') {
+      return {
+        insert: async (rows: any[]) => insertHandler(rows),
+      } as any;
+    }
+    throw new Error(`Unexpected table ${table}`);
+  }) as any;
+
+  t.after(() => {
+    supabase.auth.getUser = originalGetUser;
+    supabase.from = originalFrom;
+  });
+
+  // 1. Canonical sound-pilot succeeds directly without fallback when DB RLS accepts it
+  const directRes = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pilot',
+    level: 3,
+    score: 8,
+    totalQuestions: 10,
+    accuracy: 80,
+    timeTaken: '00:40',
+  });
+  assert.equal(directRes.success, true);
+  assert.equal(insertedRows.length, 1);
+  assert.equal(insertedRows[0].game_id, 'sound-pilot');
+  assert.ok(progressorState.completed_levels.includes('sound-pilot-3'));
+
+  // 2. Non-42501 DB error must NOT trigger legacy position-pilot fallback
+  insertedRows = [];
+  let attemptCount = 0;
+  insertHandler = async () => {
+    attemptCount += 1;
+    return { error: { code: '23505', message: 'duplicate key error' } };
+  };
+  const nonRlsRes = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pilot',
+    level: 3,
+    score: 8,
+    totalQuestions: 10,
+    accuracy: 80,
+    timeTaken: '00:40',
+  });
+  assert.equal(nonRlsRes.success, false);
+  assert.equal(attemptCount, 1);
+
+  // 3. When both canonical and legacy inserts fail with 42501, error is returned cleanly
+  attemptCount = 0;
+  insertHandler = async () => {
+    attemptCount += 1;
+    return { error: { code: '42501', message: 'row-level security policy violation' } };
+  };
+  const bothFailRes = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pilot',
+    level: 4,
+    score: 9,
+    totalQuestions: 10,
+    accuracy: 90,
+    timeTaken: '00:50',
+  });
+  assert.equal(bothFailRes.success, false);
+  assert.equal(attemptCount, 2);
+
+  // 4. Legacy position-pilot-4 assignment does not duplicate already-completed keys
+  updatedLevelsPayloads = [];
+  insertedRows = [];
+  insertHandler = async (rows) => {
+    if (rows[0]?.game_id === 'sound-pilot') {
+      return { error: { code: '42501', message: 'new row violates row-level security policy' } };
+    }
+    insertedRows.push(...rows);
+    return { error: null };
+  };
+  const legacyRes = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pilot',
+    level: 4,
+    score: 9,
+    totalQuestions: 10,
+    accuracy: 90,
+    timeTaken: '00:42',
+  });
+  assert.equal(legacyRes.success, true);
+  assert.equal(insertedRows[0].game_id, 'position-pilot');
+  assert.equal(new Set(progressorState.completed_levels).size, progressorState.completed_levels.length);
+
+  // 5. Malformed / out-of-bounds score, NaN, unexpected fields, or negative timeTaken fail cleanly
+  const badScore = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pop',
+    level: 1,
+    score: 15,
+    totalQuestions: 10,
+    accuracy: 100,
+    timeTaken: '00:20',
+  });
+  assert.equal(badScore.success, false);
+
+  const nanScore = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pop',
+    level: 1,
+    score: Number.NaN,
+    totalQuestions: 10,
+    accuracy: 80,
+    timeTaken: '00:20',
+  });
+  assert.equal(nanScore.success, false);
+
+  const badTime = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-pop',
+    level: 1,
+    score: 8,
+    totalQuestions: 10,
+    accuracy: 80,
+    timeTaken: -5,
+  });
+  assert.equal(badTime.success, false);
+
+  // 6. Sound Trail preserves valid decimal score up to 10 (even if totalQuestions < 10)
+  insertedRows = [];
+  insertHandler = async (rows) => {
+    insertedRows.push(...rows);
+    return { error: null };
+  };
+  const trailRes = await submitGameSession({
+    progressorId: 'PRG-PILOT1',
+    gameId: 'sound-trail',
+    level: 3,
+    score: 9.75,
+    totalQuestions: 5,
+    accuracy: 97.5,
+    timeTaken: '00:58',
+  });
+  assert.equal(trailRes.success, true);
+  assert.equal(insertedRows[0].score, 9.75);
+});
