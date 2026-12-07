@@ -174,19 +174,19 @@ export function getSpokenPhonemeSSML(phoneme: string, word?: string): string {
     const wordOverride = SOUND_POP_WORD_CUE_OVERRIDES[word.trim().toLowerCase()]?.[key];
     if (wordOverride) {
       const lowerOverride = wordOverride.toLowerCase();
-      if (lowerOverride === 'ae') {
-        return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
-      }
-      if (lowerOverride === 'aa') {
-        return '<sub alias="aa">a</sub>';
+      const overrideIpa = SOUND_PILOT_IPA_CUE_MAP[lowerOverride];
+      if (overrideIpa) {
+        return `<phoneme alphabet="ipa" ph="${overrideIpa}">${lowerOverride}</phoneme>`;
       }
       return `<sub alias="${lowerOverride}">${key.replace(/^(hard|short|soft|long)\s+/, '')}</sub>`;
     }
   }
 
   const clean = key.replace(/^(hard|short|soft|long)\s+/, '');
-  if (clean === 'ae') {
-    return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+  const cue = SOUND_POP_CUE_MAP[clean]?.toLowerCase();
+  const cueIpa = cue ? SOUND_PILOT_IPA_CUE_MAP[cue] : undefined;
+  if (cue && cueIpa) {
+    return `<phoneme alphabet="ipa" ph="${cueIpa}">${cue}</phoneme>`;
   }
   if (MULTI_OR_VOWEL_PHONEMES[clean]) {
     return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${clean}</sub>`;
@@ -271,7 +271,7 @@ export const SOUND_PILOT_CUE_MAP: Record<string, string> = {
   sh: 'Sha',
   th: 'Tha',
   ch: 'Chaa',
-  a: 'Aa',
+  a: 'Ae',
   ae: 'Ae',
   ai: 'Ay',
   'aɪ': 'Eye',
@@ -289,10 +289,10 @@ export const SOUND_PILOT_CUE_MAP: Record<string, string> = {
 
 /**
  * Word-specific pronunciation cue overrides for Sound Pilot where a single
- * target sound (e.g. /a/, /o/, /u/, /e/) corresponds to a distinct vowel sound in that word.
+ * target sound (e.g. /o/, /u/, /e/) corresponds to a distinct vowel sound in that word.
  */
 export const SOUND_PILOT_WORD_CUE_OVERRIDES: Record<string, Record<string, string>> = {
-  // /a/ context-dependent vowel cues: "aspect" and /æ/ words -> "Ae"; "ant" and open-a words -> "Aa"
+  // Sound Pilot's /a/ cue is consistently shown and spoken as "Ae".
   aspect: { a: 'Ae', ae: 'Ae' },
   splash: { a: 'Ae' },
   brash: { a: 'Ae' },
@@ -311,9 +311,9 @@ export const SOUND_PILOT_WORD_CUE_OVERRIDES: Record<string, Record<string, strin
   plan: { a: 'Ae' },
   brand: { a: 'Ae' },
   tackle: { a: 'Ae' },
-  ant: { a: 'Aa' },
-  yoga: { a: 'Aa' },
-  pizza: { a: 'Aa' },
+  ant: { a: 'Ae' },
+  yoga: { a: 'Ae' },
+  pizza: { a: 'Ae' },
   // /ae/ silent-e word -> "Ay"
   plane: { ae: 'Ay' },
   // /o/ long-o (/oʊ/) words -> "Oh" (while short-o words remain "Aww")
@@ -392,21 +392,32 @@ export function formatSoundPilotSpokenQuestion(spokenPronunciationCue: string, _
 }
 
 /**
- * Exact IPA phoneme mappings for Azure Neural TTS (<phoneme alphabet="ipa" ph="...">)
- * for fricatives, affricates, continuants, and vowels in Sound Pilot so en-IN-NeerjaNeural
- * never mispronounces respelled cues like "sha" or "ae".
- * Stops (/d/, /b/, /p/, /r/, /k/, /g/) retain their established readable cues ("duh", "buh", "pa", "rah", "ka", "gah").
+ * Maps readable Sound Pilot cues to their complete IPA pronunciation for Azure Neural TTS.
  */
 export const SOUND_PILOT_IPA_CUE_MAP: Record<string, string> = {
-  sha: 'ʃ',
-  chaa: 'tʃ',
-  tha: 'θ',
-  fa: 'f',
-  la: 'l',
-  ma: 'm',
-  na: 'n',
-  sa: 's',
+  buh: 'bʌ',
+  duh: 'dʌ',
+  huh: 'hʌ',
+  juh: 'dʒʌ',
+  tuh: 'tʌ',
+  va: 'vɑː',
+  za: 'zɑː',
+  ya: 'jɑː',
+  yuh: 'jʌ',
+  ka: 'kɑː',
+  waa: 'wɑː',
   aa: 'ɑː',
+  pa: 'pɑː',
+  rah: 'ɹɑː',
+  gah: 'ɡɑː',
+  ma: 'mɑː',
+  sha: 'ʃɑː',
+  chaa: 'tʃɑː',
+  tha: 'θɑː',
+  fa: 'fɑː',
+  la: 'lɑː',
+  na: 'nɑː',
+  sa: 'sɑː',
   ae: 'æ',
   ay: 'eɪ',
   eh: 'ɛ',
@@ -420,8 +431,7 @@ export const SOUND_PILOT_IPA_CUE_MAP: Record<string, string> = {
 };
 
 /**
- * Formats Sound Pilot question audio as Azure SSML with <phoneme alphabet="ipa" ph="...">
- * for digraphs/fricatives/affricates/vowels, and readable cues for stops.
+ * Formats Sound Pilot question audio as Azure SSML with explicit IPA for supported cues.
  */
 export function formatSoundPilotTTSSSML(spokenPronunciationCue: string): string {
   const cue = spokenPronunciationCue.trim().toLowerCase();

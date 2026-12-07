@@ -15,6 +15,7 @@ import {
   getSoundPilotSpokenWord,
   type AudioContentType,
 } from '@/utils/audioUtils';
+import { preloadTTSAudio } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { toast } from 'sonner';
 
@@ -101,6 +102,29 @@ export default function SoundPilot() {
     // Final shuffle so missed questions are interspersed randomly
     setQuestions(shuffle(combined));
   }, [levelNum, location.state]);
+
+  useEffect(() => {
+    const question = questions[currentQuestionIndex];
+    if (!question) return;
+
+    let active = true;
+    const questionAudio =
+      question.spokenTTSSSML || formatSoundPilotTTSSSML(question.spokenPronunciationCue);
+
+    void preloadTTSAudio([questionAudio], false, 'question')
+      .then(async () => {
+        if (active) {
+          await preloadTTSAudio([getSoundPilotSpokenWord(question.word)], false, 'word');
+        }
+      })
+      .catch((error) => {
+        console.warn('[SoundPilot] Audio preload failed:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [questions, currentQuestionIndex]);
 
   // Tick the local UI timer display
   useEffect(() => {

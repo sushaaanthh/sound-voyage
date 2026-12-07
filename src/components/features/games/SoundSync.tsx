@@ -8,6 +8,7 @@ import { useGameSession } from '@/context/GameSessionContext';
 import { soundSyncData, getSoundSyncSpokenText } from '@/data/soundSyncData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
+import { preloadTTSAudio } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { toast } from 'sonner';
 
@@ -188,6 +189,31 @@ export default function SoundSync() {
   useEffect(() => {
     initializeGame();
   }, [levelStr]);
+
+  useEffect(() => {
+    if (cards.length === 0) return;
+
+    let active = true;
+    const upcomingWords = Array.from(
+      new Set(cards.filter((card) => !card.isMatched).slice(0, 4).map((card) =>
+        getSoundSyncSpokenText(card.word, levelNum)
+      ))
+    );
+
+    void preloadTTSAudio([levelConfig.instruction], false, 'question')
+      .then(async () => {
+        if (active) {
+          await preloadTTSAudio(upcomingWords, false, 'word');
+        }
+      })
+      .catch((error) => {
+        console.warn('[SoundSync] Audio preload failed:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [cards, levelConfig.instruction, levelNum]);
 
   // Tick timer
   useEffect(() => {

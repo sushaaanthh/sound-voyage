@@ -125,27 +125,27 @@ test('isSafeAvatarUrl blocks XSS and insecure schemes while allowing HTTPS and l
 });
 
 test('audioUtils maps Sound Pop phonemes to standardized spoken SSML cues without letter names', () => {
-  assert.equal(getSpokenPhonemeSSML('/b/'), '<sub alias="buh">b</sub>');
-  assert.equal(getSpokenPhonemeSSML('/k/'), '<sub alias="ka">k</sub>');
-  assert.equal(getSpokenPhonemeSSML('/m/'), '<sub alias="ma">m</sub>');
-  assert.equal(getSpokenPhonemeSSML('/p/'), '<sub alias="pa">p</sub>');
-  assert.equal(getSpokenPhonemeSSML('/r/'), '<sub alias="rah">r</sub>');
-  assert.equal(getSpokenPhonemeSSML('/w/'), '<sub alias="waa">w</sub>');
-  assert.equal(getSpokenPhonemeSSML('/g/'), '<sub alias="gah">g</sub>');
-  assert.equal(getSpokenPhonemeSSML('/s/'), '<sub alias="sa">s</sub>');
-  assert.equal(getSpokenPhonemeSSML('/f/'), '<sub alias="fa">f</sub>');
-  assert.equal(getSpokenPhonemeSSML('/sh/'), '<sub alias="sha">sh</sub>');
-  assert.equal(getSpokenPhonemeSSML('/ch/'), '<sub alias="chaa">ch</sub>');
-  assert.equal(getSpokenPhonemeSSML('/ee/'), '<sub alias="eeh">ee</sub>');
-  assert.equal(getSpokenPhonemeSSML('/a/', 'ant'), '<sub alias="aa">a</sub>');
+  assert.equal(getSpokenPhonemeSSML('/b/'), '<phoneme alphabet="ipa" ph="bʌ">buh</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/k/'), '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/m/'), '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/p/'), '<phoneme alphabet="ipa" ph="pɑː">pa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/r/'), '<phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/w/'), '<phoneme alphabet="ipa" ph="wɑː">waa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/g/'), '<phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/s/'), '<phoneme alphabet="ipa" ph="sɑː">sa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/f/'), '<phoneme alphabet="ipa" ph="fɑː">fa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/sh/'), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/ch/'), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/ee/'), '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/a/', 'ant'), '<phoneme alphabet="ipa" ph="ɑː">aa</phoneme>');
   assert.equal(getSpokenPhonemeSSML('/a/', 'aspect'), '<phoneme alphabet="ipa" ph="æ">ae</phoneme>');
   assert.equal(
     formatQuestionForTTS(1, { targetSound: '/sh/' }, '/sh/'),
-    'Does the word contain the <break time="200ms"/><sub alias="sha">sh</sub><break time="200ms"/> sound?'
+    'Does the word contain the <break time="200ms"/><phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme><break time="200ms"/> sound?'
   );
   assert.equal(
     formatQuestionForTTS(3, { targetSound: '/k/' }, '/k/'),
-    'Select the picture with the <break time="200ms"/><sub alias="ka">k</sub><break time="200ms"/> sound.'
+    'Select the picture with the <break time="200ms"/><phoneme alphabet="ipa" ph="kɑː">ka</phoneme><break time="200ms"/> sound.'
   );
   assert.equal(getPronunciationCue('/b/'), 'Buh');
   assert.equal(getPronunciationCue('/c/'), 'Ka');
@@ -259,6 +259,8 @@ test('game datasets maintain valid non-empty level configurations', () => {
 test('Sound Pilot maps target sounds to standardized, context-dependent pronunciation cues without letter names', () => {
   assert.equal(getSoundPilotPronunciationCue('d', 'DOLL'), 'Duh');
   assert.equal(getSoundPilotPronunciationCue('p', 'PINE'), 'Pa');
+  assert.equal(getSoundPilotPronunciationCue('k', 'KITE'), 'Ka');
+  assert.equal(getSoundPilotPronunciationCue('w', 'WE'), 'Waa');
   assert.equal(getSoundPilotPronunciationCue('m', 'MASK'), 'Ma');
   assert.equal(getSoundPilotPronunciationCue('s', 'SNAKE'), 'Sa');
   assert.equal(getSoundPilotPronunciationCue('f', 'FAST'), 'Fa');
@@ -268,8 +270,9 @@ test('Sound Pilot maps target sounds to standardized, context-dependent pronunci
   assert.equal(getSoundPilotPronunciationCue('ch', 'CHIME'), 'Chaa');
   assert.equal(getSoundPilotPronunciationCue('r', 'RED'), 'Rah');
   assert.equal(getSoundPilotPronunciationCue('a', 'ASPECT'), 'Ae');
-  assert.equal(getSoundPilotPronunciationCue('a', 'ANT'), 'Aa');
-  assert.equal(getSoundPilotPronunciationCue('a', 'YOGA'), 'Aa');
+  assert.equal(getSoundPilotPronunciationCue('a', 'CAT'), 'Ae');
+  assert.equal(getSoundPilotPronunciationCue('a', 'ANT'), 'Ae');
+  assert.equal(getSoundPilotPronunciationCue('a', 'YOGA'), 'Ae');
   assert.equal(getSoundPilotPronunciationCue('a', 'SPLASH'), 'Ae');
   assert.equal(getSoundPilotPronunciationCue('ai', 'AIM'), 'Ay');
   assert.equal(getSoundPilotPronunciationCue('/aɪ/', 'TIME'), 'Eye');
@@ -304,11 +307,11 @@ test('Sound Pilot maps target sounds to standardized, context-dependent pronunci
   );
   assert.equal(
     formatSoundPilotTTSSSML('Sha'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">sha</phoneme> sound?'
+    'Where do you hear the <phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Chaa'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="tʃ">chaa</phoneme> sound?'
+    'Where do you hear the <phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Ae'),
@@ -318,6 +321,25 @@ test('Sound Pilot maps target sounds to standardized, context-dependent pronunci
     formatSoundPilotTTSSSML('Aa'),
     'Where do you hear the <phoneme alphabet="ipa" ph="ɑː">aa</phoneme> sound?'
   );
+  const correctedCuePhonemes: Record<string, string> = {
+    Ka: 'kɑː',
+    Waa: 'wɑː',
+    Aa: 'ɑː',
+    Pa: 'pɑː',
+    Rah: 'ɹɑː',
+    Gah: 'ɡɑː',
+    Sha: 'ʃɑː',
+    Ma: 'mɑː',
+    Chaa: 'tʃɑː',
+    Eeh: 'iː',
+    Ae: 'æ',
+  };
+  for (const [cue, ipa] of Object.entries(correctedCuePhonemes)) {
+    assert.equal(
+      formatSoundPilotTTSSSML(cue),
+      `Where do you hear the <phoneme alphabet="ipa" ph="${ipa}">${cue.toLowerCase()}</phoneme> sound?`
+    );
+  }
   assert.equal(
     formatSoundPilotTTSSSML('Duh'),
     'Where do you hear the duh sound?'
@@ -517,6 +539,16 @@ test('Sound Sorter dataset preserves all 10 levels, 194 words, readable cues, di
   assert.equal(getSoundSorterDisplayCue('/m/', 'phonemes'), 'Ma');
   assert.equal(getSoundSorterDisplayCue('/tʃ/', 'phonemes'), 'Chaa');
   assert.equal(getSoundSorterDisplayCue('/iː/', 'phonemes'), 'Eeh');
+  assert.equal(formatSoundSorterPartForTTS('/k/', 'phonemes'), '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/w/', 'phonemes'), '<phoneme alphabet="ipa" ph="wɑː">waa</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/p/', 'phonemes'), '<phoneme alphabet="ipa" ph="pɑː">pa</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/r/', 'phonemes'), '<phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/ɡ/', 'phonemes'), '<phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/ʃ/', 'phonemes'), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/m/', 'phonemes'), '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/tʃ/', 'phonemes'), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/iː/', 'phonemes'), '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/æ/', 'phonemes'), '<phoneme alphabet="ipa" ph="æ">ae</phoneme>');
 
   const dot = soundSorterLevelData[1].words.find((w) => w.word === 'DOT');
   assert.deepEqual(dot?.parts, ['/d/', '/ɒ/', '/t/']);

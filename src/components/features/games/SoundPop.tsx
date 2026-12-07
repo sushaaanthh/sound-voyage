@@ -11,9 +11,17 @@ import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
 import { soundPopData, PhonemeQuestion } from '@/data/soundPopData';
 import { getOptionIcon, getOptionIconComponent } from '@/components/features/OptionIconMapper';
-import { playAzureAudio, formatQuestionForTTS, formatSoundPopQuestionText, getPronunciationCue, type AudioContentType } from '@/utils/audioUtils';
+import {
+  playAzureAudio,
+  formatQuestionForTTS,
+  formatSoundPopQuestionText,
+  getPronunciationCue,
+  getSpokenPhonemeSSML,
+  type AudioContentType,
+} from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { useAudioCache } from '@/hooks/useAudioCache';
+import { preloadTTSAudio } from '@/lib/ttsClient';
 import { toast } from 'sonner';
 
 interface SoundPopProps {
@@ -55,6 +63,12 @@ export default function SoundPop({}: SoundPopProps) {
     !['yes', 'no'].includes(currentQuestion.correctAnswer.trim().toLowerCase())
       ? currentQuestion.correctAnswer
       : undefined);
+  const rawTargetSound = currentQuestion?.targetSound || activeLevelConfig.targetSound || '';
+  const targetAudioText = mechanic === 'binary-single'
+    ? currentQuestion?.word || ''
+    : rawTargetSound.startsWith('/') && rawTargetSound.endsWith('/')
+      ? getSpokenPhonemeSSML(rawTargetSound, wordContext) || rawTargetSound
+      : rawTargetSound;
   const soundsToCache = [
     currentQuestion?.word,
     currentQuestion?.word1,
@@ -64,6 +78,28 @@ export default function SoundPop({}: SoundPopProps) {
   ].filter((s): s is string => Boolean(s));
 
   const { audioCache, isReady: _isReady } = useAudioCache(soundsToCache);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (!currentQuestion) return;
+    let active = true;
+    const targetType = mechanic === 'binary-single' ? 'word' : 'phoneme';
+    const questionText = formatQuestionForTTS(levelNum, currentQuestion, activeLevelConfig.targetSound);
+
+    void preloadTTSAudio([targetAudioText], false, targetType)
+      .then(async () => {
+        if (active) {
+          await preloadTTSAudio([questionText], false, 'question');
+        }
+      })
+      .catch((error) => {
+        console.warn('[SoundPop] Audio preload failed:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeLevelConfig.targetSound, currentQuestion, levelNum, mechanic, targetAudioText]);
   
   // Transition lock and clinical tracking states
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -145,21 +181,37 @@ export default function SoundPop({}: SoundPopProps) {
   }, []);
 
   const playIndianAudio = (sound: string, _source: string = 'main', wordContext?: string, contentType?: AudioContentType) => {
-    // Stop any currently playing audio
-    if (isPlaying) {
-      setIsPlaying(false);
-    }
+    const clickStartedAt = performance.now();
+    const spokenText =
+      contentType === 'phoneme' && sound.startsWith('/') && sound.endsWith('/')
+        ? getSpokenPhonemeSSML(sound, wordContext) || sound
+        : sound;
+    const cachedAudio =
+      audioCache[spokenText] ||
+      (contentType === 'word' && wordContext ? audioCache[wordContext] : undefined);
 
-    // For questions, check exact sound in audioCache; do not fall back to currentQuestion.word
-    const cachedAudio = audioCache[sound] || (contentType !== 'question' && wordContext ? audioCache[wordContext] : undefined);
+    if (activeAudioRef.current && activeAudioRef.current !== cachedAudio) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
 
     if (cachedAudio) {
       setIsPlaying(true);
+      activeAudioRef.current = cachedAudio;
       cachedAudio.currentTime = 0;
       cachedAudio.onended = () => setIsPlaying(false);
       cachedAudio.onerror = () => setIsPlaying(false);
+      cachedAudio.onplaying = () => {
+        console.info('[TTS] click-to-playback', {
+          clickToPlaybackMs: Math.round(performance.now() - clickStartedAt),
+          preloaded: cachedAudio.readyState >= 3,
+        });
+      };
       Promise.resolve(cachedAudio.play()).catch(() => {
-        playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
+        cachedAudio.pause();
+        if (activeAudioRef.current === cachedAudio) activeAudioRef.current = null;
+        playAzureAudio(spokenText, false, contentType, { disableBrowserFallback: true })
           .catch((err) => {
             console.error('[SoundPop] Azure audio playback failed:', err);
             toast.error('Audio playback failed. Please try again.');
@@ -168,7 +220,7 @@ export default function SoundPop({}: SoundPopProps) {
       });
     } else {
       setIsPlaying(true);
-      playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
+      playAzureAudio(spokenText, false, contentType, { disableBrowserFallback: true })
         .catch((err) => {
           console.error('[SoundPop] Azure audio playback failed:', err);
           toast.error('Audio playback failed. Please try again.');

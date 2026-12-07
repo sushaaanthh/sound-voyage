@@ -17,29 +17,29 @@ export interface SorterLevel {
  * <phoneme alphabet="ipa" ph="..."> without adding artificial vowels to consonants.
  */
 export const SOUND_SORTER_IPA_MAP: Record<string, string> = {
-  '/p/': 'p',
+  '/p/': 'pɑː',
   '/b/': 'b',
   '/t/': 't',
   '/d/': 'd',
-  '/k/': 'k',
-  '/g/': 'ɡ',
-  '/ɡ/': 'ɡ',
+  '/k/': 'kɑː',
+  '/g/': 'ɡɑː',
+  '/ɡ/': 'ɡɑː',
   '/f/': 'f',
   '/v/': 'v',
   '/s/': 's',
   '/z/': 'z',
   '/h/': 'h',
-  '/m/': 'm',
+  '/m/': 'mɑː',
   '/n/': 'n',
   '/ŋ/': 'ŋ',
   '/l/': 'l',
-  '/r/': 'ɹ',
-  '/w/': 'w',
+  '/r/': 'ɹɑː',
+  '/w/': 'wɑː',
   '/j/': 'j',
   '/y/': 'j',
   '/dʒ/': 'dʒ',
-  '/ʃ/': 'ʃ',
-  '/tʃ/': 'tʃ',
+  '/ʃ/': 'ʃɑː',
+  '/tʃ/': 'tʃɑː',
   '/θ/': 'θ',
   '/ð/': 'ð',
   '/ɪ/': 'ɪ',
@@ -58,6 +58,21 @@ export const SOUND_SORTER_IPA_MAP: Record<string, string> = {
   '/aʊ/': 'aʊ',
   '/oʊ/': 'oʊ',
   '/ɔɪ/': 'ɔɪ',
+};
+
+const SOUND_SORTER_IPA_FALLBACK_CUE_MAP: Record<string, string> = {
+  '/p/': 'pa',
+  '/k/': 'ka',
+  '/g/': 'gah',
+  '/ɡ/': 'gah',
+  '/m/': 'ma',
+  '/r/': 'rah',
+  '/w/': 'waa',
+  '/ʃ/': 'sha',
+  '/tʃ/': 'chaa',
+  '/iː/': 'eeh',
+  '/æ/': 'ae',
+  '/ɑː/': 'aa',
 };
 
 /**
@@ -223,7 +238,8 @@ export function formatSoundSorterPartForTTS(
   if (type === 'phonemes') {
     const ipa = SOUND_SORTER_IPA_MAP[trimmed];
     if (ipa) {
-      const fallback = ipa.replace(/[^a-zA-Z]/g, '') || 'sound';
+      const fallback = SOUND_SORTER_IPA_FALLBACK_CUE_MAP[trimmed] ||
+        ipa.replace(/[^a-zA-Z]/g, '') || 'sound';
       return `<phoneme alphabet="ipa" ph="${ipa}">${fallback}</phoneme>`;
     }
     return trimmed.replace(/\//g, '');
@@ -319,8 +335,8 @@ export function pickDistinctSoundSorterDistractor(
 export const soundSorterLevelData: SorterLevel[] = [
   {
     level: 1,
-    instruction: "Put the sounds in order",
-    description: "Build simple 2-sound words",
+    instruction: "Build the word with sounds.",
+    description: "Listen to each sound, then put them in order.",
     words: [
       { word: "ON", parts: ["/ɒ/", "/n/"], type: "phonemes", soundsCount: 2 },
       { word: "IT", parts: ["/ɪ/", "/t/"], type: "phonemes", soundsCount: 2 },
@@ -341,8 +357,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 2,
-    instruction: "Put the sounds in order",
-    description: "Build simple 3-sound words",
+    instruction: "Build the word with sounds.",
+    description: "Listen to each sound, then put them in order.",
     words: [
       { word: "TAP", parts: ["/t/", "/æ/", "/p/"], type: "phonemes", soundsCount: 3 },
       { word: "CAP", parts: ["/k/", "/æ/", "/p/"], type: "phonemes", soundsCount: 3 },
@@ -367,8 +383,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 3,
-    instruction: "Put the sounds in order",
-    description: "Words with digraphs and long vowels",
+    instruction: "Build the word with sounds.",
+    description: "Listen to each sound, then put them in order.",
     words: [
       { word: "SHOE", parts: ["/ʃ/", "/uː/"], type: "phonemes", soundsCount: 2 },
       { word: "BITE", parts: ["/b/", "/aɪ/", "/t/"], type: "phonemes", soundsCount: 3 },
@@ -394,8 +410,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 4,
-    instruction: "Put the sounds in order",
-    description: "Words with consonant blends",
+    instruction: "Build the word with sounds.",
+    description: "Listen to each sound, then put them in order.",
     words: [
       { word: "SLIP", parts: ["/s/", "/l/", "/ɪ/", "/p/"], type: "phonemes", soundsCount: 4 },
       { word: "CRIB", parts: ["/k/", "/r/", "/ɪ/", "/b/"], type: "phonemes", soundsCount: 4 },
@@ -421,8 +437,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 5,
-    instruction: "Put the sounds in order",
-    description: "Blends and long vowel words",
+    instruction: "Build the word with sounds.",
+    description: "Listen to each sound, then put them in order.",
     words: [
       { word: "DESK", parts: ["/d/", "/ɛ/", "/s/", "/k/"], type: "phonemes", soundsCount: 4 },
       { word: "PLAIN", parts: ["/p/", "/l/", "/eɪ/", "/n/"], type: "phonemes", soundsCount: 4 },
@@ -448,8 +464,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 6,
-    instruction: "Put the sounds in order",
-    description: "Listen and build 3 to 5 sound words",
+    instruction: "Build the word with sounds.",
+    description: "Listen to each sound, then put them in order.",
     words: [
       { word: "DRINK", parts: ["/d/", "/r/", "/ɪ/", "/ŋ/", "/k/"], type: "phonemes", soundsCount: 5 },
       { word: "MARCH", parts: ["/m/", "/ɑː/", "/r/", "/tʃ/"], type: "phonemes", soundsCount: 4 },
@@ -475,8 +491,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 7,
-    instruction: "Put the word parts in order",
-    description: "Two-part familiar words",
+    instruction: "Build the word with its parts.",
+    description: "Listen to each part, then put them in order.",
     words: [
       { word: "butter", parts: ["but", "ter"], type: "syllables", soundsCount: 2 },
       { word: "plastic", parts: ["plas", "tic"], type: "syllables", soundsCount: 2 },
@@ -501,8 +517,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 8,
-    instruction: "Put the word parts in order",
-    description: "Two and three-part familiar words",
+    instruction: "Build the word with its parts.",
+    description: "Listen to each part, then put them in order.",
     words: [
       { word: "sitting", parts: ["sit", "ting"], type: "syllables", soundsCount: 2 },
       { word: "person", parts: ["per", "son"], type: "syllables", soundsCount: 2 },
@@ -527,8 +543,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 9,
-    instruction: "Put the word parts in order",
-    description: "Three and four-part familiar words",
+    instruction: "Build the word with its parts.",
+    description: "Listen to each part, then put them in order.",
     words: [
       { word: "wonderful", parts: ["won", "der", "ful"], type: "syllables", soundsCount: 3 },
       { word: "photograph", parts: ["pho", "to", "graph"], type: "syllables", soundsCount: 3 },
@@ -555,8 +571,8 @@ export const soundSorterLevelData: SorterLevel[] = [
   },
   {
     level: 10,
-    instruction: "Put the word parts in order",
-    description: "Longer familiar multi-part words",
+    instruction: "Build the word with its parts.",
+    description: "Listen to each part, then put them in order.",
     words: [
       { word: "watermelon", parts: ["wa", "ter", "mel", "on"], type: "syllables", soundsCount: 4 },
       { word: "cafeteria", parts: ["ca", "fe", "te", "ria"], type: "syllables", soundsCount: 4 },

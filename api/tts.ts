@@ -85,13 +85,44 @@ const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   'ee': 'eeh',
 };
 
+const PRONUNCIATION_CUE_IPA: Record<string, { ipa: string; cue: string }> = {
+  kuh: { ipa: 'kɑː', cue: 'ka' },
+  k: { ipa: 'kɑː', cue: 'ka' },
+  c: { ipa: 'kɑː', cue: 'ka' },
+  wuh: { ipa: 'wɑː', cue: 'waa' },
+  w: { ipa: 'wɑː', cue: 'waa' },
+  waa: { ipa: 'wɑː', cue: 'waa' },
+  aah: { ipa: 'ɑː', cue: 'aa' },
+  aa: { ipa: 'ɑː', cue: 'aa' },
+  puh: { ipa: 'pɑː', cue: 'pa' },
+  p: { ipa: 'pɑː', cue: 'pa' },
+  pa: { ipa: 'pɑː', cue: 'pa' },
+  ruh: { ipa: 'ɹɑː', cue: 'rah' },
+  r: { ipa: 'ɹɑː', cue: 'rah' },
+  rah: { ipa: 'ɹɑː', cue: 'rah' },
+  guh: { ipa: 'ɡɑː', cue: 'gah' },
+  g: { ipa: 'ɡɑː', cue: 'gah' },
+  gah: { ipa: 'ɡɑː', cue: 'gah' },
+  sh: { ipa: 'ʃɑː', cue: 'sha' },
+  sha: { ipa: 'ʃɑː', cue: 'sha' },
+  m: { ipa: 'mɑː', cue: 'ma' },
+  ma: { ipa: 'mɑː', cue: 'ma' },
+  ch: { ipa: 'tʃɑː', cue: 'chaa' },
+  chaa: { ipa: 'tʃɑː', cue: 'chaa' },
+  ee: { ipa: 'iː', cue: 'eeh' },
+  eeh: { ipa: 'iː', cue: 'eeh' },
+  a: { ipa: 'æ', cue: 'ae' },
+  ae: { ipa: 'æ', cue: 'ae' },
+};
+
 export function formatSSMLBody(text: string, isPhoneme: boolean): string {
   const cleanText = sanitizeControlChars(text);
 
   if (isPhoneme) {
     const clean = cleanText.replace(/\//g, '').trim().toLowerCase().replace(/^(hard|short|soft|long)\s+/, '');
-    if (clean === 'ae') {
-      return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+    const pronunciation = PRONUNCIATION_CUE_IPA[clean];
+    if (pronunciation) {
+      return `<phoneme alphabet="ipa" ph="${pronunciation.ipa}">${pronunciation.cue}</phoneme>`;
     }
     if (MULTI_OR_VOWEL_PHONEMES[clean]) {
       return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${escapeXml(clean)}</sub>`;
@@ -360,11 +391,14 @@ export default async function handler(req: any, res: any) {
     </voice>
   </speak>`;
 
+  let azureStartedAt = 0;
   try {
+    azureStartedAt = Date.now();
     const response = await fetchAzureAudioWithTimeout(endpoint, key, ssml);
 
     if (!response.ok) {
       const durationMs = Date.now() - startedAt;
+      const azureDurationMs = Date.now() - azureStartedAt;
       await recordApiTelemetryEvent({
         service: 'tts',
         outcome: 'error',
@@ -373,13 +407,14 @@ export default async function handler(req: any, res: any) {
         requestId,
         errorCode: `http_${response.status}`,
       });
-      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_error', requestId, userId: authResult.userId, status: 502, upstreamStatus: response.status, durationMs }));
+      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_error', requestId, userId: authResult.userId, status: 502, upstreamStatus: response.status, azureDurationMs, durationMs }));
       return res.status(502).json({ error: 'Audio generation failed' });
     }
 
     const upstreamType = response.headers?.get('content-type') || '';
     if (upstreamType && !upstreamType.toLowerCase().includes('audio/') && !upstreamType.toLowerCase().includes('application/octet-stream')) {
       const durationMs = Date.now() - startedAt;
+      const azureDurationMs = Date.now() - azureStartedAt;
       await recordApiTelemetryEvent({
         service: 'tts',
         outcome: 'error',
@@ -388,12 +423,13 @@ export default async function handler(req: any, res: any) {
         requestId,
         errorCode: 'invalid_upstream_content_type',
       });
-      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_invalid_type', requestId, userId: authResult.userId, status: 502, upstreamType, durationMs }));
+      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_invalid_type', requestId, userId: authResult.userId, status: 502, upstreamType, azureDurationMs, durationMs }));
       return res.status(502).json({ error: 'Audio generation failed: invalid upstream audio format' });
     }
 
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+    const azureDurationMs = Date.now() - azureStartedAt;
     if (buffer.length === 0) {
       const durationMs = Date.now() - startedAt;
       await recordApiTelemetryEvent({
@@ -404,7 +440,7 @@ export default async function handler(req: any, res: any) {
         requestId,
         errorCode: 'empty_upstream_audio',
       });
-      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_empty_audio', requestId, userId: authResult.userId, status: 502, durationMs }));
+      console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_empty_audio', requestId, userId: authResult.userId, status: 502, azureDurationMs, durationMs }));
       return res.status(502).json({ error: 'Audio generation failed: empty audio response' });
     }
 
@@ -412,6 +448,8 @@ export default async function handler(req: any, res: any) {
 
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Azure-TTS-Duration-Ms', String(azureDurationMs));
+    res.setHeader('X-TTS-Request-Duration-Ms', String(durationMs));
     await recordApiTelemetryEvent({
       service: 'tts',
       outcome: 'success',
@@ -419,7 +457,7 @@ export default async function handler(req: any, res: any) {
       durationMs,
       requestId,
     });
-    console.info(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'success', requestId, userId: authResult.userId, status: 200, durationMs }));
+    console.info(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'success', requestId, userId: authResult.userId, status: 200, azureDurationMs, requestOverheadMs: Math.max(0, durationMs - azureDurationMs), durationMs }));
     return res.send(buffer);
   } catch (error) {
     const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
@@ -434,7 +472,7 @@ export default async function handler(req: any, res: any) {
       requestId,
       errorCode: errName,
     });
-    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_failure', requestId, userId: authResult.userId, status, durationMs, err: errName }));
+    console.error(JSON.stringify({ ts: new Date().toISOString(), endpoint: '/api/tts', service: 'tts', event: 'upstream_failure', requestId, userId: authResult.userId, status, azureDurationMs: azureStartedAt ? Date.now() - azureStartedAt : null, durationMs, err: errName }));
     return res.status(status).json({
       error: isTimeout ? 'Audio service timed out' : 'Audio generation failed',
     });

@@ -15,27 +15,31 @@ export const useAudioCache = (soundsToCache: (string | undefined)[]) => {
 
     const loadAudio = async () => {
       const newEntries: Record<string, HTMLAudioElement> = {};
-      let hasChanges = false;
-
-      for (const sound of validSounds) {
-        if (!cachedKeysRef.current.has(sound) && !newEntries[sound]) {
-          const url = await fetchTTSAudio(sound);
-          if (url) {
-            if (!isMounted) {
-              URL.revokeObjectURL(url);
-              continue;
-            }
-            const audio = new Audio(url);
-            cachedKeysRef.current.add(sound);
-            createdUrlsRef.current.push(url);
-            audioInstancesRef.current.push(audio);
-            newEntries[sound] = audio;
-            hasChanges = true;
-          }
+      const missingSounds = Array.from(new Set(validSounds)).filter(
+        (sound) => !cachedKeysRef.current.has(sound)
+      );
+      const loaded = await Promise.all(missingSounds.map(async (sound) => {
+        const url = await fetchTTSAudio(sound);
+        if (!url) return null;
+        if (!isMounted) {
+          URL.revokeObjectURL(url);
+          return null;
         }
+        const audio = new Audio(url);
+        audio.preload = 'auto';
+        audio.load();
+        return { sound, audio, url };
+      }));
+
+      for (const entry of loaded) {
+        if (!entry || newEntries[entry.sound]) continue;
+        cachedKeysRef.current.add(entry.sound);
+        createdUrlsRef.current.push(entry.url);
+        audioInstancesRef.current.push(entry.audio);
+        newEntries[entry.sound] = entry.audio;
       }
 
-      if (hasChanges && isMounted) {
+      if (Object.keys(newEntries).length > 0 && isMounted) {
         setAudioCache(prev => ({ ...prev, ...newEntries }));
       }
     };

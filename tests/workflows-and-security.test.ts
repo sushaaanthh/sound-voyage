@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchTTSAudio, playTTSAudio, preloadTTSAudio, clearTTSAudioCache } from '@/lib/ttsClient';
+import {
+  fetchTTSAudio,
+  playTTSAudio,
+  preloadTTSAudio,
+  clearTTSAudioCache,
+  getTTSAudioCacheKey,
+} from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { supabase } from '@/lib/supabase';
 
@@ -53,13 +59,27 @@ test('ttsClient deduplicates concurrent requests, caches blobs, and respects 4xx
   const u3 = await fetchTTSAudio('apple', false, 'word');
   assert.ok(u3);
   assert.equal(ttsFetchCount, 1);
+  const oldPronunciation = '<phoneme alphabet="ipa" ph="k">k</phoneme>';
+  const correctedPronunciation = '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>';
+  assert.ok(await fetchTTSAudio(oldPronunciation, false, 'question'));
+  assert.equal(ttsFetchCount, 2);
+  assert.ok(await fetchTTSAudio(correctedPronunciation, false, 'question'));
+  assert.equal(ttsFetchCount, 3);
+  assert.notEqual(
+    getTTSAudioCacheKey(correctedPronunciation, false, 'question'),
+    getTTSAudioCacheKey(oldPronunciation, false, 'question')
+  );
+  assert.notEqual(
+    getTTSAudioCacheKey('apple', false, 'word'),
+    getTTSAudioCacheKey('apple', false, 'question')
+  );
 
   // Clear cache and verify 429 returns null cleanly
   clearTTSAudioCache();
   mockStatus = 429;
   const u4 = await fetchTTSAudio('banana', false, 'word');
   assert.equal(u4, null);
-  assert.equal(ttsFetchCount, 2);
+  assert.equal(ttsFetchCount, 4);
 
   clearTTSAudioCache();
   let preAuthFailureRequests = 0;
@@ -102,6 +122,7 @@ test('playTTSAudio awaits completion, handles repeated playback, and falls back 
 
   const spokenFallbackTexts: string[] = [];
   let audioPlayCalls = 0;
+  let audioConstructCount = 0;
   let shouldRejectPlay = false;
 
   supabase.auth.getSession = (async () => ({
@@ -136,13 +157,22 @@ test('playTTSAudio awaits completion, handles repeated playback, and falls back 
   (globalThis as any).Audio = class MockAudio {
     volume = 1;
     preload = 'auto';
+    currentTime = 0;
+    src = '';
     onended: (() => void) | null = null;
     onerror: (() => void) | null = null;
+    onplaying: (() => void) | null = null;
+    readyState = 3;
+    constructor() {
+      audioConstructCount += 1;
+    }
+    pause() {}
     play() {
       audioPlayCalls += 1;
       if (shouldRejectPlay) {
         return Promise.reject(new Error('NotAllowedError'));
       }
+      this.onplaying?.();
       setTimeout(() => this.onended?.(), 5);
       return Promise.resolve();
     }
@@ -169,7 +199,15 @@ test('playTTSAudio awaits completion, handles repeated playback, and falls back 
   await playTTSAudio('doll', false, 'word');
   await playTTSAudio('doll', false, 'word');
   assert.equal(audioPlayCalls, 2);
+  assert.equal(audioConstructCount, 1);
   assert.equal(spokenFallbackTexts.length, 0);
+
+  const playCallsBeforeRapidReplay = audioPlayCalls;
+  await Promise.all([
+    playTTSAudio('rapid replay', false, 'word'),
+    playTTSAudio('rapid replay', false, 'word'),
+  ]);
+  assert.equal(audioPlayCalls, playCallsBeforeRapidReplay + 1);
 
   // 2. Playback rejection never falls back to speechSynthesis and rejects clearly
   shouldRejectPlay = true;

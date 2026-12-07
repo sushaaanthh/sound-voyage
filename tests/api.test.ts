@@ -160,6 +160,38 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
       validPhoneme,
       'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">shh</phoneme> sound?'
     );
+    const pronunciationSamples = [
+      '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>',
+      '<phoneme alphabet="ipa" ph="wɑː">waa</phoneme>',
+      '<phoneme alphabet="ipa" ph="ɑː">aa</phoneme>',
+      '<phoneme alphabet="ipa" ph="pɑː">pa</phoneme>',
+      '<phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme>',
+      '<phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme>',
+      '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>',
+      '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>',
+      '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>',
+      '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>',
+      '<phoneme alphabet="ipa" ph="æ">ae</phoneme>',
+    ];
+    for (const sample of pronunciationSamples) {
+      assert.equal(formatSSMLBody(sample, false), sample);
+    }
+    const phonemeCueCases: Record<string, string> = {
+      kuh: '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>',
+      wuh: '<phoneme alphabet="ipa" ph="wɑː">waa</phoneme>',
+      aah: '<phoneme alphabet="ipa" ph="ɑː">aa</phoneme>',
+      puh: '<phoneme alphabet="ipa" ph="pɑː">pa</phoneme>',
+      ruh: '<phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme>',
+      guh: '<phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme>',
+      '/sh/': '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>',
+      '/m/': '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>',
+      '/ch/': '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>',
+      '/ee/': '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>',
+      '/a/': '<phoneme alphabet="ipa" ph="æ">ae</phoneme>',
+    };
+    for (const [cue, expected] of Object.entries(phonemeCueCases)) {
+      assert.equal(formatSSMLBody(cue, true), expected);
+    }
     const evil = formatSSMLBody('<sub alias="x"><audio src="evil"/></sub></speak><script>alert(1)</script>', false);
     assert.equal(evil.includes('<audio'), false);
     assert.equal(evil.includes('</speak>'), false);

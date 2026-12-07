@@ -8,7 +8,7 @@ import QuitGameModal from '@/components/ui/QuitGameModal';
 import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
-import { fetchTTSAudio } from '@/lib/ttsClient';
+import { preloadTTSAudio } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import {
   soundSorterLevelData,
@@ -56,11 +56,8 @@ export default function SoundSorter() {
   // Question active board state
   const [placedParts, setPlacedParts] = useState<(string | null)[]>([]);
   const [availableSounds, setAvailableSounds] = useState<{ id: number; text: string; isUsed: boolean }[]>([]);
-  const [audioCache, setAudioCache] = useState<Record<string, HTMLAudioElement>>({});
 
   const startTimeRef = useRef<number>(Date.now());
-  const cachedAudioUrlsRef = useRef<string[]>([]);
-  const cachedAudioElementsRef = useRef<HTMLAudioElement[]>([]);
   const availableSoundTextsKey = JSON.stringify(availableSounds.map(({ text }) => text));
 
   const resolveTTSText = (sound: string, contentType: AudioContentType = 'word'): string => {
@@ -74,25 +71,10 @@ export default function SoundSorter() {
   // Speak text using pre-fetched Azure audio (no browser speechSynthesis fallback)
   const speak = (sound: string, contentType: AudioContentType = 'word') => {
     const ttsText = resolveTTSText(sound, contentType);
-    const cached = audioCache[ttsText];
-    const playStrictAzure = () => {
-      playAzureAudio(ttsText, false, 'word', { disableBrowserFallback: true }).catch((err) => {
-        console.error('[SoundSorter] Azure audio playback failed:', err);
-        toast.error('Audio playback failed. Please try again.');
-      });
-    };
-
-    if (cached) {
-      cached.currentTime = 0; // Reset to start
-      try {
-        Promise.resolve(cached.play()).catch(playStrictAzure);
-      } catch (err) {
-        console.error('[SoundSorter] Cached audio playback failed:', err);
-        playStrictAzure();
-      }
-    } else {
-      playStrictAzure();
-    }
+    playAzureAudio(ttsText, false, 'word', { disableBrowserFallback: true }).catch((err) => {
+      console.error('[SoundSorter] Azure audio playback failed:', err);
+      toast.error('Audio playback failed. Please try again.');
+    });
   };
 
   // Initialize Game Board for Level
@@ -113,18 +95,6 @@ export default function SoundSorter() {
       setupQuestion(selected[0]);
     }
   }, [levelStr]);
-
-  useEffect(() => () => {
-    for (const audio of cachedAudioElementsRef.current) {
-      audio.pause();
-      audio.src = '';
-    }
-    for (const url of cachedAudioUrlsRef.current) {
-      URL.revokeObjectURL(url);
-    }
-    cachedAudioElementsRef.current = [];
-    cachedAudioUrlsRef.current = [];
-  }, []);
 
   // Setup state for active question
   const setupQuestion = (q: SorterWord) => {
@@ -171,49 +141,28 @@ export default function SoundSorter() {
   // Pre-fetch audio for active question and available sounds
   useEffect(() => {
     let active = true;
-    const createdUrls: string[] = [];
+    const currentQ = questions[currentIndex];
+    if (!currentQ) return;
 
-    const fetchAudio = async () => {
-      const currentQ = questions[currentIndex];
-      if (!currentQ) return;
+    const wordText = resolveTTSText(currentQ.word, 'word');
+    const optionTexts = Array.from(new Set(
+      availableSounds.map((sound) => resolveTTSText(sound.text, 'phoneme'))
+    ));
 
-      const newEntries: Record<string, HTMLAudioElement> = {};
-      const soundsToFetch = [
-        ...availableSounds.map((s) => resolveTTSText(s.text, 'phoneme')),
-        resolveTTSText(currentQ.word, 'word'),
-      ];
-
-      for (const ttsText of soundsToFetch) {
-        if (!active) break;
-        if (!audioCache[ttsText] && !newEntries[ttsText]) {
-          const url = await fetchTTSAudio(ttsText, false, 'word');
-          if (url) {
-            if (!active) {
-              URL.revokeObjectURL(url);
-              break;
-            }
-            createdUrls.push(url);
-            newEntries[ttsText] = new Audio(url);
-          }
+    void preloadTTSAudio([wordText], false, 'word')
+      .then(async () => {
+        if (active) {
+          await preloadTTSAudio(optionTexts, false, 'word');
         }
-      }
-      if (active && Object.keys(newEntries).length > 0) {
-        cachedAudioUrlsRef.current.push(...createdUrls);
-        cachedAudioElementsRef.current.push(...Object.values(newEntries));
-        createdUrls.length = 0;
-        setAudioCache(prev => ({ ...prev, ...newEntries }));
-      }
-    };
-
-    if (questions.length > 0 && availableSounds.length > 0) {
-      fetchAudio();
-    }
+      })
+      .catch((error) => {
+        console.warn('[SoundSorter] Audio preload failed:', error);
+      });
 
     return () => {
       active = false;
-      createdUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [currentIndex, availableSoundTextsKey]);
+  }, [currentIndex, availableSoundTextsKey, questions]);
 
   // Handle clicking an available part to place in slot
   const handlePartSelect = (partId: number) => {
