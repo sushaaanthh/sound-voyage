@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate, useLocation } from 'react-router';
 import { Home, Volume2, RotateCcw, Cat, Dog, Fish, Bird, CheckCircle, XCircle } from 'lucide-react';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { PhonemeText } from '@/components/common/PhonemeText';
@@ -25,6 +25,7 @@ interface Card {
 export default function GameScreen() {
   const { gameId, level } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [progress, setProgress] = useState(0);
   const [currentQuestion, setCurrentQuestion] = useState(1);
   const [totalQuestions] = useState(10);
@@ -55,12 +56,17 @@ export default function GameScreen() {
     }
 
     if (gameId === 'phoneme-pop') {
-      navigate(`/game/sound-pop/${levelNum}`, { replace: true });
+      navigate(`/game/sound-pop/${levelNum}`, { replace: true, state: location.state });
       return;
     }
 
     if (gameId === 'position-pilot') {
-      navigate(`/game/sound-pilot/${levelNum}`, { replace: true });
+      navigate(`/game/sound-pilot/${levelNum}`, { replace: true, state: location.state });
+      return;
+    }
+
+    if (gameId === 'sound-synk') {
+      navigate(`/game/sound-sync/${levelNum}`, { replace: true, state: location.state });
       return;
     }
 
@@ -442,8 +448,8 @@ export default function GameScreen() {
         )}
 
 
-        {/* Sound Synk */}
-        {gameId === 'sound-synk' && (
+        {/* Sound Sync */}
+        {(gameId === 'sound-sync' || gameId === 'sound-synk') && (
           <div className="text-center">
             <h2 className="mb-4">Match the sound pairs!</h2>
             <p className="text-muted-foreground mb-12">Find all matching pairs</p>
@@ -526,7 +532,7 @@ export default function GameScreen() {
 
               {/* Draggable items */}
               <div className="flex justify-center gap-4">
-                {['Tuh', 'Ka', 'Ae'].map((phoneme, idx) => (
+                {['Tah', 'Ka', 'Ae'].map((phoneme, idx) => (
                   <button
                     key={idx}
                     onClick={() => {
@@ -538,7 +544,7 @@ export default function GameScreen() {
 
                         if (newItems.every((item) => item !== '')) {
                           setTimeout(() => {
-                            const isCorrect = newItems.join('') === 'KaAeTuh';
+                            const isCorrect = newItems.join('') === 'KaAeTah';
                             handleAnswer(1, isCorrect);
                             setDraggedItems(['', '', '']);
                           }, 500);

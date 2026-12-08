@@ -8,7 +8,7 @@ export const PHONEME_AUDIO_MAP: Record<string, string> = {
   // Single Consonants & Alphabet Sounds (spoken directly without IPA tags)
   '/p/': 'pa',
   '/b/': 'buh',
-  '/t/': 'tuh',
+  '/t/': 'tah',
   '/d/': 'duh',
   '/k/': 'ka',
   '/c/': 'ka',

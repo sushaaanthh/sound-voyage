@@ -1,6 +1,15 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { clearVoyageSessionStorage, getGameIdAliases, hasBadgeKey, isValidGameId, isLevelUnlockedForProgressor } from '@/lib/security';
+import {
+  clearVoyageSessionStorage,
+  getCanonicalRouteGameId,
+  getGameIdAliases,
+  getMaxLevelForGame,
+  hasBadgeKey,
+  hasCompletedAllLevelsForGame,
+  isValidGameId,
+  isLevelUnlockedForProgressor,
+} from '@/lib/security';
 import { clearTTSAudioCache } from '@/lib/ttsClient';
 import { triggerPushNotification } from '@/lib/pushNotifications';
 
@@ -18,8 +27,8 @@ interface GameSessionContextType {
     accuracy: number,
     timeTaken: string,
     totalQuestions: number
-  ) => Promise<void>;
-  awardBadgeToUser: (gameId: string) => Promise<void>;
+  ) => Promise<string[]>;
+  awardBadgeToUser: (gameId: string, completedLevelsOverride?: string[]) => Promise<boolean>;
   updateSession: (id: string, name: string, completedLevels: string[], assignedLevels: string[], earnedBadges: string[]) => void;
   resetSession: () => void;
 }
@@ -172,12 +181,12 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     accuracy: number,
     _timeTaken: string,
     _totalQuestions: number
-  ) => {
+  ): Promise<string[]> => {
     const activeId = progressorId || 'demo';
 
     if (!isValidGameId(gameId) || !Number.isInteger(level) || level < 1 || level > 20) {
       console.error('Invalid gameId or level for saveGameResult');
-      return;
+      return completedLevels;
     }
 
     const clampedAccuracy = Math.max(0, Math.min(100, accuracy));
@@ -187,24 +196,57 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const owned = await verifyProgressorOwnership(activeId);
         if (!owned) {
           console.error('Unauthorized: progressor does not belong to current user');
-          return;
+          return completedLevels;
         }
       }
 
       if (clampedAccuracy >= 60) {
-        if (activeId !== 'demo' && !isLevelUnlockedForProgressor(gameId, level, completedLevels, assignedLevels)) {
+        let baseCompleted = completedLevels;
+        let baseAssigned = assignedLevels;
+
+        if (activeId !== 'demo') {
+          const { data: latestProfile } = await supabase
+            .from('progressors')
+            .select('completed_levels, assigned_levels')
+            .eq('id', activeId)
+            .maybeSingle();
+
+          if (latestProfile) {
+            baseCompleted = Array.isArray(latestProfile.completed_levels)
+              ? latestProfile.completed_levels.map(String)
+              : baseCompleted;
+            baseAssigned = Array.isArray(latestProfile.assigned_levels)
+              ? latestProfile.assigned_levels.map(String)
+              : baseAssigned;
+          }
+        }
+
+        if (activeId !== 'demo' && !isLevelUnlockedForProgressor(gameId, level, baseCompleted, baseAssigned)) {
           console.error('Unauthorized: level is not unlocked or assigned');
-          return;
+          return baseCompleted;
         }
 
         const aliases = getGameIdAliases(gameId);
         const matchingAssignedKey = aliases
           .map((alias) => `${alias}-${level}`)
-          .find((k) => assignedLevels.includes(k));
-        const compositeKey = level >= 3 && matchingAssignedKey ? matchingAssignedKey : `${gameId}-${level}`;
-        const updatedLevels = completedLevels.includes(compositeKey)
-          ? completedLevels
-          : [...completedLevels, compositeKey];
+          .find((k) => baseAssigned.includes(k));
+        const canonicalGameId = getCanonicalRouteGameId(gameId);
+        const compositeKey = level >= 3 && matchingAssignedKey ? matchingAssignedKey : `${canonicalGameId}-${level}`;
+
+        const nextKeys = [compositeKey];
+        if (canonicalGameId === 'sound-sync') {
+          const legacyKey = `sound-synk-${level}`;
+          if (!baseCompleted.includes(legacyKey)) {
+            nextKeys.push(legacyKey);
+          }
+        }
+
+        const updatedLevels = [...baseCompleted];
+        for (const key of nextKeys) {
+          if (!updatedLevels.includes(key)) {
+            updatedLevels.push(key);
+          }
+        }
 
         setCompletedLevels(updatedLevels);
         sessionStorage.setItem('voyage_completed_levels', JSON.stringify(updatedLevels));
@@ -219,44 +261,61 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
             console.error('Failed to update progressor levels in Supabase:', progressorError.message);
           }
         }
+
+        return updatedLevels;
       }
+      return completedLevels;
     } catch (err) {
       console.error('Failed to save game result:', err);
+      return completedLevels;
     }
   }, [progressorId, completedLevels, assignedLevels]);
 
-  const awardBadgeToUser = useCallback(async (gameId: string) => {
+  const awardBadgeToUser = useCallback(async (
+    gameId: string,
+    completedLevelsOverride?: string[]
+  ): Promise<boolean> => {
     const activeId = progressorId || 'demo';
     if (!isValidGameId(gameId)) {
       console.error('Invalid gameId for badge award');
-      return;
+      return false;
     }
-    const badgeId = `${gameId}-master`;
+    const canonicalGameId = getCanonicalRouteGameId(gameId);
+    const badgeId = `${canonicalGameId}-master`;
 
     try {
       if (activeId !== 'demo') {
         const owned = await verifyProgressorOwnership(activeId);
         if (!owned) {
           console.error('Unauthorized: progressor does not belong to current user');
-          return;
+          return false;
         }
       }
 
       let currentBadges = [...earnedBadges];
+      let currentCompleted = completedLevelsOverride ? [...completedLevelsOverride] : [...completedLevels];
 
       if (activeId !== 'demo') {
         const { data, error } = await supabase
           .from('progressors')
-          .select('earned_badges')
+          .select('earned_badges, completed_levels')
           .eq('id', activeId)
           .single();
 
         if (!error && data) {
-          currentBadges = data.earned_badges || [];
+          currentBadges = Array.isArray(data.earned_badges) ? data.earned_badges.map(String) : [];
+          if (!completedLevelsOverride && Array.isArray(data.completed_levels)) {
+            currentCompleted = data.completed_levels.map(String);
+          }
         }
       }
 
-      if (hasBadgeKey(currentBadges, gameId)) return;
+      const maxLevels = getMaxLevelForGame(gameId);
+      if (!hasCompletedAllLevelsForGame(currentCompleted, gameId, maxLevels)) {
+        return false;
+      }
+
+      if (hasBadgeKey(currentBadges, gameId)) return false;
 
       const updatedBadges = [...currentBadges, badgeId];
       setEarnedBadges(updatedBadges);
@@ -270,14 +329,16 @@ export const GameSessionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
         if (progressorError) {
           console.error('Failed to update progressor badges in Supabase:', progressorError.message);
-        } else {
-          void triggerPushNotification('progress_update', { progressorId: activeId, badgeEarned: true });
+          return false;
         }
+        void triggerPushNotification('progress_update', { progressorId: activeId, badgeEarned: true });
       }
+      return true;
     } catch (err) {
       console.error('Failed to award badge:', err);
+      return false;
     }
-  }, [progressorId, earnedBadges]);
+  }, [progressorId, earnedBadges, completedLevels]);
 
   return (
     <GameSessionContext.Provider

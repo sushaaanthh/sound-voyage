@@ -60,7 +60,7 @@
     "2": {
       "level": 2,
       "type": "binary",
-      "instruction": "Does this word end with the 'tuh' sound?",
+      "instruction": "Does this word end with the 'tah' sound?",
       "questions": [
         {
           "audio": "/audio/cat.mp3",

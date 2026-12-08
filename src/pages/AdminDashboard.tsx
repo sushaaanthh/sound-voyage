@@ -227,7 +227,7 @@ const GAME_CATALOG = [
   { id: 'sound-pop', label: 'Sound Pop' },
   { id: 'sound-pilot', label: 'Sound Pilot' },
   { id: 'sound-trail', label: 'Sound Trail' },
-  { id: 'sound-synk', label: 'Sound Synk' },
+  { id: 'sound-synk', label: 'Sound Sync' },
   { id: 'sound-sorter', label: 'Sound Sorter' },
 ];
 

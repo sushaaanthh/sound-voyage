@@ -46,7 +46,7 @@ const GAMES: Game[] = [
   { id: 'sound-pop', name: 'Sound Pop' },
   { id: 'sound-pilot', name: 'Sound Pilot' },
   { id: 'sound-trail', name: 'Sound Trail' },
-  { id: 'sound-synk', name: 'Sound Synk' },
+  { id: 'sound-synk', name: 'Sound Sync' },
   { id: 'sound-sorter', name: 'Sound Sorter' },
 ];
 

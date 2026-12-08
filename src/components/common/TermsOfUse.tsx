@@ -20,7 +20,7 @@ const SECTIONS: Section[] = [
   {
     title: "2. Service Description",
     paragraphs: [
-      "Sound Voyage is an educational platform designed to assist with phonetic learning and speech practice through interactive mini-games (e.g., Sound Pop, Sound Synk). The service provides separate portals for students (\"Progressors\"), Parents, and Practitioners. Features include gameplay telemetry tracking, task assignments, progress analytics, and account linking. Features and availability may change across updates."
+      "Sound Voyage is an educational platform designed to assist with phonetic learning and speech practice through interactive mini-games (e.g., Sound Pop, Sound Sync). The service provides separate portals for students (\"Progressors\"), Parents, and Practitioners. Features include gameplay telemetry tracking, task assignments, progress analytics, and account linking. Features and availability may change across updates."
     ]
   },
   {

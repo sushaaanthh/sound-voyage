@@ -9,7 +9,7 @@ import { soundPopData } from '@/data/soundPopData';
 import { soundPilotData } from '@/data/soundPilotData';
 import { soundTrailData } from '@/data/soundTrailData';
 import { soundSyncData } from '@/data/soundSyncData';
-import { hasBadgeKey, normalizeGameId } from '@/lib/security';
+import { getCanonicalRouteGameId, hasBadgeKey, hasCompletedAllLevelsForGame } from '@/lib/security';
 
 // Dynamic max levels per game (derived from data array lengths)
 const GAME_MAX_LEVELS: Record<string, number> = {
@@ -58,7 +58,7 @@ export default function ResultScreen() {
     'sound-pilot': 'Sound Pilot',
     'position-pilot': 'Sound Pilot',
     'sound-trail': 'Sound Trail',
-    'sound-synk': 'Sound Synk',
+    'sound-synk': 'Sound Sync',
     'sound-sync': 'Sound Sync',
     'sound-sorter': 'Sound Sorter',
   };
@@ -81,42 +81,54 @@ export default function ResultScreen() {
     iconColorClass = 'text-gray-400';
   }
 
-  // Save game result to Supabase exactly once on mount
+  // Save game result and check full 10-level Master Navigator badge eligibility sequentially on mount
   useEffect(() => {
-    saveGameResult(gameId, level, score, accuracy, timeTaken, totalQuestions);
-  }, []);
-
-  // Show celebratory toasts on mount if completed the final level
-  useEffect(() => {
+    let active = true;
     let modalTimeout: any = null;
+    let badgeToastTimeout: any = null;
     const maxLevelsForGame = GAME_MAX_LEVELS[gameId] || 10;
 
-    if (level === maxLevelsForGame && accuracy >= 60) {
-      // Award Master Badge
-      awardBadgeToUser(gameId);
+    const persistAndEvaluateBadge = async () => {
+      const updatedLevels = await saveGameResult(gameId, level, score, accuracy, timeTaken, totalQuestions);
+      if (!active || accuracy < 60) return;
 
-      toast.success(`Grand Voyage Completed!`, {
-        description: `You completed all ${maxLevelsForGame} levels of ${gameName} with flying colors!`,
-        duration: 5000,
-      });
-      setTimeout(() => {
-        toast(`Master Navigator Badge Unlocked`, {
-          description: `${gameName} has been fully conquered!`,
-          duration: 6000,
+      const allLevelsCompleted = hasCompletedAllLevelsForGame(updatedLevels, gameId, maxLevelsForGame);
+      if (!allLevelsCompleted) return;
+
+      const alreadyHadBadge = hasBadgeKey(earnedBadges || [], gameId);
+      const newlyAwarded = await awardBadgeToUser(gameId, updatedLevels);
+      if (!active) return;
+
+      if (newlyAwarded) {
+        toast.success(`Grand Voyage Completed!`, {
+          description: `You completed all ${maxLevelsForGame} levels of ${gameName} with flying colors!`,
+          duration: 5000,
         });
-      }, 1000);
-      
-      // Show the celebration modal overlay after a small delay
-      modalTimeout = setTimeout(() => {
-        setShowCelebrationModal(true);
-      }, 500);
-    }
-    return () => {
-      if (modalTimeout) {
-        clearTimeout(modalTimeout);
+        badgeToastTimeout = setTimeout(() => {
+          toast(`Master Navigator Badge Unlocked`, {
+            description: `${gameName} has been fully conquered!`,
+            duration: 6000,
+          });
+        }, 1000);
+
+        modalTimeout = setTimeout(() => {
+          setShowCelebrationModal(true);
+        }, 500);
+      } else if (alreadyHadBadge && level === maxLevelsForGame) {
+        modalTimeout = setTimeout(() => {
+          setShowCelebrationModal(true);
+        }, 500);
       }
     };
-  }, [level, accuracy, gameName]);
+
+    void persistAndEvaluateBadge();
+
+    return () => {
+      active = false;
+      if (modalTimeout) clearTimeout(modalTimeout);
+      if (badgeToastTimeout) clearTimeout(badgeToastTimeout);
+    };
+  }, []);
 
   // Trigger confetti if they pass
   useEffect(() => {
@@ -168,7 +180,7 @@ export default function ResultScreen() {
   }, [accuracy, level]);
 
   const handleContinue = () => {
-    const canonicalGameId = normalizeGameId(gameId);
+    const canonicalGameId = getCanonicalRouteGameId(gameId);
     navigate(`/${canonicalGameId}/levels`);
   };
 
@@ -225,10 +237,11 @@ export default function ResultScreen() {
             <button
               onClick={() => {
                 if (accuracy >= 60) {
-                  const canonicalGameId = normalizeGameId(gameId);
+                  const canonicalGameId = getCanonicalRouteGameId(gameId);
                   navigate(`/${canonicalGameId}/levels`);
                 } else {
-                  navigate(`/game/${gameId}/${level}`, {
+                  const canonicalGameId = getCanonicalRouteGameId(gameId);
+                  navigate(`/game/${canonicalGameId}/${level}`, {
                     state: { missedWords }
                   });
                 }

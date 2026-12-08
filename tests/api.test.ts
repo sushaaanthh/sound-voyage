@@ -177,6 +177,7 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     assert.equal(formatSSMLBody('/ch/', true), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
     assert.equal(formatSSMLBody('/ee/', true), '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>');
     assert.equal(formatSSMLBody('/ae/', true), '<phoneme alphabet="ipa" ph="æ">ae</phoneme>');
+    assert.equal(formatSSMLBody('/t/', true), '<phoneme alphabet="ipa" ph="tɑː">tah</phoneme>');
   });
 
   await t.test('TTS and Gemini reject untrusted CORS and invalid/missing auth tokens', async () => {

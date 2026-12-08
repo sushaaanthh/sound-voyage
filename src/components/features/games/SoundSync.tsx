@@ -109,7 +109,7 @@ export default function SoundSync() {
 
   const levelStr = level || '1';
   const levelNum = Number(levelStr);
-  const activeGameId = gameId || 'sound-synk';
+  const activeGameId = gameId || 'sound-sync';
 
   // Find level configuration
   const levelConfig =

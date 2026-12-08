@@ -7,9 +7,26 @@ import {
   clearVoyageSessionStorage,
   isSafeAvatarUrl,
   isValidGameId,
-  normalizeGameId,
+  getCanonicalRouteGameId,
   hasLevelKey,
 } from '@/lib/security';
+import {
+  buildProgressorNotifications,
+  fetchRemoteNotificationState,
+  getCanonicalBadgeKey,
+  getGameDisplayName,
+  getUnreadNotificationCount,
+  getUnseenBadgeIds,
+  markAllBadgesViewed,
+  markAllNotificationsRead,
+  markNotificationRead,
+  mergeNotificationStates,
+  readStoredNotificationState,
+  saveRemoteNotificationState,
+  writeStoredNotificationState,
+  type PersistedNotificationState,
+  type ProgressorNotification,
+} from '@/lib/notifications';
 import { useGameSession } from '@/context/GameSessionContext';
 import { supabase } from '@/lib/supabase';
 import { recordSecurityEvent } from '@/lib/monitoring';
@@ -50,8 +67,8 @@ const GAMES: Game[] = [
     color: 'from-green-400 to-emerald-500',
   },
   {
-    id: 'sound-synk',
-    name: 'Sound Synk',
+    id: 'sound-sync',
+    name: 'Sound Sync',
     icon: Shuffle,
     description: 'Match pairs of similar sounds',
     color: 'from-yellow-400 to-orange-500',
@@ -120,6 +137,10 @@ export default function ProgressorDashboard() {
             navigate('/sound-pilot/levels', { replace: true });
             return;
           }
+          if (routeGameId === 'sound-synk') {
+            navigate('/sound-sync/levels', { replace: true });
+            return;
+          }
           if (!GAMES.some((g) => g.id === routeGameId)) {
             navigate(`/progressor/${trueProfile.id}`, { replace: true });
             return;
@@ -139,18 +160,41 @@ export default function ProgressorDashboard() {
 
   const safeCompletedLevels = Array.isArray(completedLevels) ? completedLevels : [];
   const safeAssignedLevels = Array.isArray(assignedLevels) ? assignedLevels : [];
+  const safeEarnedBadges = Array.isArray(earnedBadges) ? earnedBadges : [];
 
-  const [hasUnseenBadges, setHasUnseenBadges] = useState(false);
+  const [notificationState, setNotificationState] = useState<PersistedNotificationState>({
+    readKeys: [],
+    viewedBadgeIds: [],
+  });
 
   useEffect(() => {
-    const viewedCount = parseInt(localStorage.getItem('viewedBadgesCount') || '0', 10);
-    if (earnedBadges && earnedBadges.length > viewedCount) {
-      setHasUnseenBadges(true);
-    }
-  }, [earnedBadges]);
+    if (!progressorId) return;
+    let isCancelled = false;
+
+    const localState = readStoredNotificationState(progressorId);
+    setNotificationState(localState);
+
+    fetchRemoteNotificationState(supabase, progressorId).then((remoteState) => {
+      if (isCancelled) return;
+      const merged = mergeNotificationStates(localState, remoteState);
+      setNotificationState((prev) => {
+        const finalMerged = mergeNotificationStates(prev, merged);
+        writeStoredNotificationState(progressorId, finalMerged);
+        return finalMerged;
+      });
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [progressorId]);
+
+  const unseenBadgeIds = getUnseenBadgeIds(safeEarnedBadges, notificationState.viewedBadgeIds);
+  const hasUnseenBadges = unseenBadgeIds.length > 0;
 
   const [selectedGame, setSelectedGame] = useState<string | null>(() => {
-    return routeGameId || location.state?.selectedGame || null;
+    const initial = routeGameId || location.state?.selectedGame || null;
+    return initial ? getCanonicalRouteGameId(initial) : null;
   });
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -175,23 +219,38 @@ export default function ProgressorDashboard() {
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showBadges, setShowBadges] = useState(false);
-  const [notifications, setNotifications] = useState<Array<{ id: number; key: string; text: string; read: boolean; gameId: string; levelNum: number }>>([]);
 
   const popoverRef = useRef<HTMLDivElement>(null);
   const badgePopoverRef = useRef<HTMLDivElement>(null);
 
-  const hasUnread = notifications.some(n => !n.read);
+  const notifications = buildProgressorNotifications({
+    assignedLevels: safeAssignedLevels,
+    earnedBadges: safeEarnedBadges,
+    readKeys: notificationState.readKeys,
+  });
+  const unreadCount = getUnreadNotificationCount(notifications);
+  const hasUnread = unreadCount > 0;
+
+  const persistNotificationState = (nextState: PersistedNotificationState) => {
+    if (!progressorId) return;
+    writeStoredNotificationState(progressorId, nextState);
+    void saveRemoteNotificationState(supabase, progressorId, nextState);
+  };
 
   const markAllRead = () => {
     if (!progressorId) return;
-    setNotifications(prev => {
-      const updated = prev.map(n => ({ ...n, read: true }));
-      const readKeys = updated.map(n => n.key);
-      try {
-        localStorage.setItem(`voyage_read_assignments_${progressorId}`, JSON.stringify(readKeys));
-      } catch (err) {
-        console.error('Error saving read assignments to localStorage:', err);
-      }
+    setNotificationState((prev) => {
+      const updated = markAllNotificationsRead(prev, notifications);
+      persistNotificationState(updated);
+      return updated;
+    });
+  };
+
+  const markBadgesViewed = () => {
+    if (!progressorId || safeEarnedBadges.length === 0) return;
+    setNotificationState((prev) => {
+      const updated = markAllBadgesViewed(prev, safeEarnedBadges);
+      persistNotificationState(updated);
       return updated;
     });
   };
@@ -307,51 +366,11 @@ export default function ProgressorDashboard() {
     if (routeGameId && GAMES.some((g) => g.id === routeGameId)) {
       setSelectedGame(routeGameId);
     } else if (location.state?.selectedGame) {
-      setSelectedGame(location.state.selectedGame);
+      setSelectedGame(getCanonicalRouteGameId(location.state.selectedGame));
     } else if (!routeGameId) {
       setSelectedGame(null);
     }
   }, [routeGameId, location.state]);
-
-  // Derive notifications from assigned levels
-  useEffect(() => {
-    if (!progressorId) return;
-
-    if (safeAssignedLevels.length > 0) {
-      let readKeys: string[] = [];
-      try {
-        const stored = localStorage.getItem(`voyage_read_assignments_${progressorId}`);
-        if (stored) {
-          readKeys = JSON.parse(stored);
-          if (!Array.isArray(readKeys)) readKeys = [];
-        }
-      } catch (err) {
-        console.error('Error reading read assignments from localStorage:', err);
-      }
-
-      setNotifications(() => {
-        return safeAssignedLevels.map((levelKey, idx) => {
-          const lastDashIndex = levelKey.lastIndexOf('-');
-          const rawGameId = levelKey.substring(0, lastDashIndex);
-          const gameId = normalizeGameId(rawGameId);
-          const levelNum = levelKey.substring(lastDashIndex + 1);
-          const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
-          const text = `New assignment: ${gameName} - Level ${levelNum}`;
-          
-          return {
-            id: idx,
-            key: levelKey,
-            text,
-            read: readKeys.includes(levelKey),
-            gameId,
-            levelNum: parseInt(levelNum, 10)
-          };
-        });
-      });
-    } else {
-      setNotifications([]);
-    }
-  }, [safeAssignedLevels, progressorId]);
 
   const isLevelUnlocked = (gameId: string, levelNum: number) => {
     return isLevelUnlockedForProgressor(gameId, levelNum, safeCompletedLevels, safeAssignedLevels);
@@ -368,27 +387,33 @@ export default function ProgressorDashboard() {
     }
   };
 
-  const handleNotificationClick = (notif: { gameId: string; levelNum: number; key: string }) => {
-    if (progressorId) {
-      try {
-        const stored = localStorage.getItem(`voyage_read_assignments_${progressorId}`);
-        let readKeys: string[] = [];
-        if (stored) {
-          readKeys = JSON.parse(stored);
-          if (!Array.isArray(readKeys)) readKeys = [];
-        }
-        if (!readKeys.includes(notif.key)) {
-          readKeys.push(notif.key);
-          localStorage.setItem(`voyage_read_assignments_${progressorId}`, JSON.stringify(readKeys));
-        }
-      } catch (err) {
-        console.error('Error saving read notification to localStorage:', err);
-      }
+  const handleNotificationClick = (notif: ProgressorNotification) => {
+    const wasRead = notif.read;
+    if (!wasRead) {
+      setNotificationState((prev) => {
+        const updated = markNotificationRead(prev, notif);
+        persistNotificationState(updated);
+        return updated;
+      });
     }
-    setNotifications(prev => prev.map(n => n.key === notif.key ? { ...n, read: true } : n));
+
+    if (notif.kind === 'badge') {
+      if (wasRead) {
+        setShowNotifications(false);
+        setShowBadges(true);
+      }
+      return;
+    }
+
     setShowNotifications(false);
-    if (isValidGameId(notif.gameId) && Number.isInteger(notif.levelNum) && notif.levelNum >= 1 && notif.levelNum <= 20) {
-      navigate(`/game/${notif.gameId}/${notif.levelNum}`);
+    if (
+      isValidGameId(notif.gameId) &&
+      typeof notif.levelNum === 'number' &&
+      Number.isInteger(notif.levelNum) &&
+      notif.levelNum >= 1 &&
+      notif.levelNum <= 20
+    ) {
+      navigate(`/game/${getCanonicalRouteGameId(notif.gameId)}/${notif.levelNum}`);
     }
   };
 
@@ -437,9 +462,11 @@ export default function ProgressorDashboard() {
             <div className="relative" ref={badgePopoverRef}>
               <button
                 onClick={() => {
-                  localStorage.setItem('viewedBadgesCount', (earnedBadges || []).length.toString());
-                  setHasUnseenBadges(false);
-                  setShowBadges(!showBadges);
+                  const nextShow = !showBadges;
+                  if (nextShow) {
+                    markBadgesViewed();
+                  }
+                  setShowBadges(nextShow);
                   setShowNotifications(false);
                 }}
                 className="p-3 sm:p-4 rounded-[1.5rem] sm:rounded-[2rem] bg-card shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 border border-border relative flex items-center justify-center text-foreground cursor-pointer"
@@ -448,7 +475,10 @@ export default function ProgressorDashboard() {
               >
                 <Award className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-500" />
                 {hasUnseenBadges && (
-                  <span className="absolute top-2 right-2 w-3 h-3 sm:w-3.5 sm:h-3.5 bg-yellow-400 rounded-full ring-2 ring-card" />
+                  <span
+                    data-testid="unseen-badges-dot"
+                    className="absolute top-2 right-2 w-3 h-3 sm:w-3.5 sm:h-3.5 bg-yellow-400 rounded-full ring-2 ring-card"
+                  />
                 )}
               </button>
 
@@ -482,12 +512,12 @@ export default function ProgressorDashboard() {
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 md:block md:space-y-3">
-                          {earnedBadges.map((badgeId) => {
-                            const gameId = normalizeGameId(badgeId.replace('-master', ''));
-                            const gameName = GAMES.find(g => g.id === gameId)?.name || gameId;
+                          {Array.from(new Set(safeEarnedBadges.map(getCanonicalBadgeKey))).map((canonicalBadgeId) => {
+                            const gameId = canonicalBadgeId.replace('-master', '');
+                            const gameName = getGameDisplayName(gameId);
                             return (
                               <div
-                                key={badgeId}
+                                key={canonicalBadgeId}
                                 className="w-full flex items-center gap-2.5 md:gap-3 p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border bg-yellow-500/10 border-yellow-500/20 text-foreground font-medium"
                               >
                                 <Award className="w-5 h-5 text-yellow-500 flex-shrink-0" />
@@ -510,16 +540,18 @@ export default function ProgressorDashboard() {
                   const nextShow = !showNotifications;
                   setShowNotifications(nextShow);
                   setShowBadges(false);
-                  if (nextShow) {
-                    markAllRead();
-                  }
                 }}
-                className="p-3 sm:p-4 rounded-[1.5rem] sm:rounded-[2rem] bg-card shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 border border-border relative flex items-center justify-center text-foreground"
-                aria-label="Notifications"
+                className="p-3 sm:p-4 rounded-[1.5rem] sm:rounded-[2rem] bg-card shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 border border-border relative flex items-center justify-center text-foreground cursor-pointer"
+                aria-label={hasUnread ? `Notifications (${unreadCount} unread)` : 'Notifications'}
               >
                 <Bell className="w-5 h-5 sm:w-6 sm:h-6" />
                 {hasUnread && (
-                  <span className="absolute top-2 right-2 w-3 h-3 sm:w-3.5 sm:h-3.5 bg-[#FF6347] rounded-full ring-2 ring-card" />
+                  <span
+                    data-testid="unread-notifications-dot"
+                    className="absolute -top-1 -right-1 min-w-[1.25rem] h-5 px-1 bg-[#FF6347] text-white text-[10px] font-bold rounded-full ring-2 ring-card flex items-center justify-center"
+                  >
+                    {unreadCount}
+                  </span>
                 )}
               </button>
 
@@ -532,19 +564,32 @@ export default function ProgressorDashboard() {
                   />
                   <div
                     role="dialog"
-                    aria-label="Practitioner Assignments"
+                    aria-label="Notifications"
                     className="fixed inset-x-3 bottom-3 max-h-[75dvh] flex flex-col overflow-hidden bg-card border border-border rounded-[1.5rem] shadow-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] z-50 animate-in fade-in slide-in-from-bottom-4 duration-200 md:animate-in md:fade-in md:slide-in-from-top-2 md:absolute md:inset-auto md:right-0 md:bottom-auto md:mt-3 md:w-80 md:max-h-none md:rounded-[2rem] md:p-6 md:block"
                   >
-                    <div className="flex items-center justify-between mb-3 md:mb-4 border-b border-border pb-2 flex-shrink-0">
-                      <h3 className="text-foreground font-bold text-sm md:text-base">Practitioner Assignments</h3>
-                      <button
-                        type="button"
-                        onClick={() => setShowNotifications(false)}
-                        className="p-1.5 rounded-full hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors md:hidden cursor-pointer"
-                        aria-label="Close Practitioner Assignments"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                    <div className="flex items-center justify-between gap-2 mb-3 md:mb-4 border-b border-border pb-2 flex-shrink-0">
+                      <h3 className="text-foreground font-bold text-sm md:text-base">
+                        Notifications{hasUnread ? ` (${unreadCount})` : ''}
+                      </h3>
+                      <div className="flex items-center gap-2">
+                        {hasUnread && (
+                          <button
+                            type="button"
+                            onClick={markAllRead}
+                            className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowNotifications(false)}
+                          className="p-1.5 rounded-full hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors md:hidden cursor-pointer"
+                          aria-label="Close Notifications"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                     <div className="space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-h-0 pr-1 md:max-h-60">
                       {notifications.length === 0 ? (
@@ -556,13 +601,30 @@ export default function ProgressorDashboard() {
                           <button
                             key={notif.key}
                             onClick={() => handleNotificationClick(notif)}
-                            className={`w-full text-left p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border block break-words whitespace-normal hover:scale-[1.02] active:scale-95 cursor-pointer ${
+                            className={`w-full text-left p-3 rounded-[1.25rem] text-xs sm:text-sm transition-all border flex items-start gap-2.5 break-words whitespace-normal hover:scale-[1.02] active:scale-95 cursor-pointer ${
                               notif.read
                                 ? 'bg-secondary/40 border-transparent text-muted-foreground hover:bg-secondary/60'
-                                : 'bg-primary/10 border-primary/20 text-foreground font-medium hover:bg-primary/15'
+                                : notif.kind === 'badge'
+                                  ? 'bg-yellow-500/10 border-yellow-500/30 text-foreground font-medium hover:bg-yellow-500/15'
+                                  : 'bg-primary/10 border-primary/20 text-foreground font-medium hover:bg-primary/15'
                             }`}
                           >
-                            {notif.text}
+                            {!notif.read && (
+                              <span
+                                className={`mt-1.5 w-2.5 h-2.5 rounded-full flex-shrink-0 ${
+                                  notif.kind === 'badge' ? 'bg-yellow-500' : 'bg-[#FF6347]'
+                                }`}
+                                aria-label="Unread"
+                              />
+                            )}
+                            <span className="flex-1 min-w-0">
+                              {notif.kind === 'badge' && (
+                                <span className="inline-flex items-center gap-1 text-yellow-600 dark:text-yellow-400 font-semibold mr-1">
+                                  <Award className="w-3.5 h-3.5 inline" />
+                                </span>
+                              )}
+                              {notif.text}
+                            </span>
                           </button>
                         ))
                       )}

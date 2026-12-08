@@ -6,13 +6,24 @@ import {
   isValidEmail,
   isValidGameId,
   normalizeGameId,
+  getCanonicalRouteGameId,
   hasLevelKey,
   hasBadgeKey,
+  hasCompletedAllLevelsForGame,
   getMaxLevelForGame,
   isLevelUnlockedForProgressor,
   generateSecureProgressorId,
   isSafeAvatarUrl,
 } from '@/lib/security';
+import {
+  buildProgressorNotifications,
+  getGameDisplayName,
+  getUnreadNotificationCount,
+  getUnseenBadgeIds,
+  markAllBadgesViewed,
+  markNotificationRead,
+  mergeNotificationStates,
+} from '@/lib/notifications';
 import {
   getSpokenPhonemeSSML,
   formatQuestionForTTS,
@@ -137,6 +148,9 @@ test('audioUtils maps Sound Pop phonemes to standardized spoken SSML cues withou
   assert.equal(getSpokenPhonemeSSML('/sh/'), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
   assert.equal(getSpokenPhonemeSSML('/ch/'), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
   assert.equal(getSpokenPhonemeSSML('/ee/'), '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/t/'), '<phoneme alphabet="ipa" ph="tɑː">tah</phoneme>');
+  assert.equal(getPronunciationCue('/t/'), 'Tah');
+  assert.equal(getPhonemeAudioStr('/t/'), 'tah');
   assert.equal(getSpokenPhonemeSSML('/a/', 'ant'), '<phoneme alphabet="ipa" ph="ɑː">aa</phoneme>');
   assert.equal(getSpokenPhonemeSSML('/a/', 'aspect'), '<phoneme alphabet="ipa" ph="æ">ae</phoneme>');
   assert.equal(
@@ -259,6 +273,7 @@ test('game datasets maintain valid non-empty level configurations', () => {
 test('Sound Pilot maps target sounds to standardized, context-dependent pronunciation cues without letter names', () => {
   assert.equal(getSoundPilotPronunciationCue('d', 'DOLL'), 'Duh');
   assert.equal(getSoundPilotPronunciationCue('p', 'PINE'), 'Pa');
+  assert.equal(getSoundPilotPronunciationCue('t', 'TOP'), 'Tah');
   assert.equal(getSoundPilotPronunciationCue('m', 'MASK'), 'Ma');
   assert.equal(getSoundPilotPronunciationCue('s', 'SNAKE'), 'Sa');
   assert.equal(getSoundPilotPronunciationCue('f', 'FAST'), 'Fa');
@@ -333,6 +348,10 @@ test('Sound Pilot maps target sounds to standardized, context-dependent pronunci
   assert.equal(
     formatSoundPilotTTSSSML('Pa'),
     'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="pɑː">pa</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Tah'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="tɑː">tah</phoneme><break time="120ms"/> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Eeh'),
@@ -544,6 +563,7 @@ test('Sound Sorter dataset preserves all 10 levels, readable cues, distinct dist
   assert.equal(getSoundSorterDisplayCue('/k/', 'phonemes'), 'Ka');
   assert.equal(getSoundSorterDisplayCue('/w/', 'phonemes'), 'Waa');
   assert.equal(getSoundSorterDisplayCue('/p/', 'phonemes'), 'Pa');
+  assert.equal(getSoundSorterDisplayCue('/t/', 'phonemes'), 'Tah');
   assert.equal(getSoundSorterDisplayCue('/r/', 'phonemes'), 'Rah');
   assert.equal(getSoundSorterDisplayCue('/ɡ/', 'phonemes'), 'Gah');
   assert.equal(getSoundSorterDisplayCue('/ʃ/', 'phonemes'), 'Sha');
@@ -557,6 +577,7 @@ test('Sound Sorter dataset preserves all 10 levels, readable cues, distinct dist
   assert.equal(formatSoundSorterPartForTTS('/m/', 'phonemes'), '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>');
   assert.equal(formatSoundSorterPartForTTS('/ʃ/', 'phonemes'), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
   assert.equal(formatSoundSorterPartForTTS('/tʃ/', 'phonemes'), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/t/', 'phonemes'), '<phoneme alphabet="ipa" ph="tɑː">tah</phoneme>');
 
   const dot = soundSorterLevelData[1].words.find((w) => w.word === 'DOT');
   assert.deepEqual(dot?.parts, ['/d/', '/ɒ/', '/t/']);
@@ -598,11 +619,120 @@ test('Sound Sync dataset preserves all 10 levels, complete-word spoken text, and
       assert.ok(spoken1.length > 0 && spoken2.length > 0);
     }
   }
-  assert.equal(getSoundSyncSpokenText('MAT', 1), 'mat');
+  assert.equal(getSoundSyncSpokenText('MAT', 1), '<phoneme alphabet="ipa" ph="mæt">mat</phoneme>');
+  assert.equal(getSoundSyncSpokenText('MAN', 1), '<phoneme alphabet="ipa" ph="mæn">man</phoneme>');
+  assert.equal(getSoundSyncSpokenText('MILE', 5), '<phoneme alphabet="ipa" ph="maɪl">mile</phoneme>');
+  assert.equal(getSoundSyncSpokenText('PALE', 8), '<phoneme alphabet="ipa" ph="peɪl">pale</phoneme>');
+  assert.equal(getSoundSyncSpokenText('MAIN', 6), '<phoneme alphabet="ipa" ph="meɪn">main</phoneme>');
+  assert.equal(getSoundSyncSpokenText('SUN', 7), '<phoneme alphabet="ipa" ph="sʌn">sun</phoneme>');
+  assert.equal(getSoundSyncSpokenText('RID', 6), '<phoneme alphabet="ipa" ph="ɹɪd">rid</phoneme>');
+  assert.equal(getSoundSyncSpokenText('FLOUR', 10), '<phoneme alphabet="ipa" ph="flaʊər">flour</phoneme>');
   assert.equal(getSoundSyncSpokenText('TO', 7), '<phoneme alphabet="ipa" ph="tuː">to</phoneme>');
   assert.equal(getSoundSyncSpokenText('FOR', 7), '<phoneme alphabet="ipa" ph="fɔːr">for</phoneme>');
   assert.equal(getSoundSyncSpokenText('BE', 8), '<phoneme alphabet="ipa" ph="biː">be</phoneme>');
   assert.equal(getSoundSyncSpokenText('READ', 7), '<phoneme alphabet="ipa" ph="ɹɛd">read</phoneme>');
   assert.equal(getSoundSyncSpokenText('READ', 9), '<phoneme alphabet="ipa" ph="ɹiːd">read</phoneme>');
   assert.equal(soundSyncData[6].wordPool.some((p) => p.word1 === 'MET' && p.word2 === 'MEET'), false);
+});
+
+test('Master Navigator badge eligibility requires all 10 levels per game without duplicates or cross-game leaks', () => {
+  const levels1to9 = Array.from({ length: 9 }, (_, i) => `sound-pop-${i + 1}`);
+  const levels1to10 = [...levels1to9, 'sound-pop-10'];
+
+  // 1. Completing Levels 1–9: no badge
+  assert.equal(hasCompletedAllLevelsForGame(levels1to9, 'sound-pop', 10), false);
+
+  // 2. Completing Level 10 without completing earlier levels: no badge
+  assert.equal(hasCompletedAllLevelsForGame(['sound-pop-10'], 'sound-pop', 10), false);
+
+  // 3. Completing all ten levels: badge awarded
+  assert.equal(hasCompletedAllLevelsForGame(levels1to10, 'sound-pop', 10), true);
+
+  // 4. Completing all ten levels in a different game: only that game gets eligibility
+  const sync1to10 = Array.from({ length: 10 }, (_, i) => `sound-synk-${i + 1}`);
+  assert.equal(hasCompletedAllLevelsForGame(sync1to10, 'sound-sync', 10), true);
+  assert.equal(hasCompletedAllLevelsForGame(sync1to10, 'sound-pop', 10), false);
+  assert.equal(hasCompletedAllLevelsForGame(sync1to10, 'sound-pilot', 10), false);
+
+  // 5. Replaying a completed level: existing badge guard detects duplicate across aliases
+  assert.equal(hasBadgeKey(['sound-synk-master'], 'sound-sync'), true);
+  assert.equal(hasBadgeKey(['sound-sync-master'], 'sound-synk'), true);
+  assert.equal(hasBadgeKey(['sound-synk-master'], 'sound-pop'), false);
+
+  // 6. Completing the final missing level (e.g. Level 4 missed earlier): badge unlocked when added
+  const missingLevel4 = [1, 2, 3, 5, 6, 7, 8, 9, 10].map((lvl) => `sound-pilot-${lvl}`);
+  assert.equal(hasCompletedAllLevelsForGame(missingLevel4, 'sound-pilot', 10), false);
+  assert.equal(
+    hasCompletedAllLevelsForGame([...missingLevel4, 'position-pilot-4'], 'sound-pilot', 10),
+    true
+  );
+
+  // Canonical route names normalize legacy Sound Synk & Position Pilot consistently
+  assert.equal(getCanonicalRouteGameId('sound-synk'), 'sound-sync');
+  assert.equal(getCanonicalRouteGameId('position-pilot'), 'sound-pilot');
+  assert.equal(getGameDisplayName('sound-synk'), 'Sound Sync');
+});
+
+test('Notification panel preserves badge & assignment history and isolates per-item read state across sessions', () => {
+  const assignedLevels = ['sound-synk-3', 'sound-pop-4'];
+  const earnedBadges = ['sound-synk-master', 'sound-sync-master'];
+
+  // Unread on first derivation; duplicate Sound Synk/Sync aliases collapse into one Sound Sync notification
+  const initialNotifs = buildProgressorNotifications({
+    assignedLevels,
+    earnedBadges,
+    readKeys: [],
+  });
+  assert.equal(initialNotifs.length, 3);
+  const badgeNotif = initialNotifs.find((n) => n.kind === 'badge');
+  assert.ok(badgeNotif);
+  assert.equal(badgeNotif.gameId, 'sound-sync');
+  assert.equal(badgeNotif.text.includes('Sound Sync'), true);
+  assert.equal(badgeNotif.text.includes('Sound Synk'), false);
+  assert.equal(getUnreadNotificationCount(initialNotifs), 3);
+  assert.deepEqual(getUnseenBadgeIds(earnedBadges, []), ['sound-sync-master']);
+
+  // Reading one assignment marks only that assignment read and leaves badge + other assignment unread
+  const assignNotif = initialNotifs.find((n) => n.key === 'assignment:sound-sync-3')!;
+  let state = markNotificationRead({ readKeys: [], viewedBadgeIds: [] }, assignNotif);
+  let afterAssign = buildProgressorNotifications({
+    assignedLevels,
+    earnedBadges,
+    readKeys: state.readKeys,
+  });
+  assert.equal(getUnreadNotificationCount(afterAssign), 2);
+  assert.equal(afterAssign.find((n) => n.key === 'assignment:sound-sync-3')?.read, true);
+  assert.equal(afterAssign.find((n) => n.key === 'assignment:sound-pop-4')?.read, false);
+  assert.equal(afterAssign.find((n) => n.key === 'badge:sound-sync-master')?.read, false);
+
+  // Viewing/acknowledging badge notification clears its unread dot & badge indicator while keeping it in history
+  state = markNotificationRead(state, badgeNotif);
+  let afterBadge = buildProgressorNotifications({
+    assignedLevels,
+    earnedBadges,
+    readKeys: state.readKeys,
+  });
+  assert.equal(afterBadge.length, 3);
+  assert.equal(afterBadge.find((n) => n.key === 'badge:sound-sync-master')?.read, true);
+  assert.equal(afterBadge.find((n) => n.key === 'assignment:sound-pop-4')?.read, false);
+  assert.equal(getUnreadNotificationCount(afterBadge), 1);
+  assert.deepEqual(getUnseenBadgeIds(earnedBadges, state.viewedBadgeIds), []);
+
+  // Viewing badges popover via markAllBadgesViewed leaves unrelated assignment notifications unread
+  const badgeOnlyState = markAllBadgesViewed({ readKeys: [], viewedBadgeIds: [] }, ['sound-pop-master']);
+  const afterBadgeView = buildProgressorNotifications({
+    assignedLevels: ['sound-pop-4'],
+    earnedBadges: ['sound-pop-master'],
+    readKeys: badgeOnlyState.readKeys,
+  });
+  assert.equal(afterBadgeView.find((n) => n.key === 'badge:sound-pop-master')?.read, true);
+  assert.equal(afterBadgeView.find((n) => n.key === 'assignment:sound-pop-4')?.read, false);
+
+  // Merging persisted state across sessions/devices preserves read & viewed flags without regression
+  const merged = mergeNotificationStates(
+    { readKeys: ['assignment:sound-sync-3'], viewedBadgeIds: [] },
+    { readKeys: ['badge:sound-sync-master'], viewedBadgeIds: ['sound-synk-master'] }
+  );
+  assert.deepEqual(merged.readKeys.sort(), ['assignment:sound-sync-3', 'badge:sound-sync-master']);
+  assert.deepEqual(merged.viewedBadgeIds, ['sound-sync-master']);
 });

@@ -48,7 +48,7 @@ const GAMES: Game[] = [
   { id: 'sound-pop', name: 'Sound Pop', icon: Target },
   { id: 'sound-pilot', name: 'Sound Pilot', icon: Map },
   { id: 'sound-trail', name: 'Sound Trail', icon: Route },
-  { id: 'sound-synk', name: 'Sound Synk', icon: Shuffle },
+  { id: 'sound-synk', name: 'Sound Sync', icon: Shuffle },
   { id: 'sound-sorter', name: 'Sound Sorter', icon: PackageSearch },
 ];
 export default function PractitionerDashboard() {
@@ -1632,7 +1632,7 @@ export default function PractitionerDashboard() {
                                 {(session.game_id === 'sound-pop' || session.game_id === 'phoneme-pop') ? 'Sound Pop' :
                                   (session.game_id === 'sound-pilot' || session.game_id === 'position-pilot') ? 'Sound Pilot' :
                                     session.game_id === 'sound-trail' ? 'Sound Trail' :
-                                      (session.game_id === 'sound-synk' || session.game_id === 'sound-sync') ? 'Sound Synk' :
+                                      (session.game_id === 'sound-synk' || session.game_id === 'sound-sync') ? 'Sound Sync' :
                                         session.game_id === 'sound-sorter' ? 'Sound Sorter' : session.game_id}
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap text-sm text-foreground" style={{ fontFamily: "'Courier New', Courier, monospace" }}>

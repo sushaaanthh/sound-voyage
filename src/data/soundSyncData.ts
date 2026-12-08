@@ -287,36 +287,41 @@ export const soundSyncData: SoundSyncLevel[] = [
   }
 ];
 
+const SOUND_SYNC_WORD_IPA_MAP: Record<string, string> = {
+  // Weak-form function words that en-IN-NeerjaNeural clips or reduces in isolation
+  to: 'tuː',
+  for: 'fɔːr',
+  been: 'biːn',
+  be: 'biː',
+  route: 'ɹuːt',
+  our: 'aʊər',
+  // English words that en-IN-NeerjaNeural misreads as Hindi/two-syllable homographs in isolation
+  mile: 'maɪl',
+  pale: 'peɪl',
+  main: 'meɪn',
+  mat: 'mæt',
+  man: 'mæn',
+  sun: 'sʌn',
+  rid: 'ɹɪd',
+  flour: 'flaʊər',
+};
+
 /**
  * Resolves the spoken text sent to Azure Neural TTS (en-IN-NeerjaNeural) for a Sound Sync card word.
  * Always produces complete, recognizable words (never isolated phoneme cues) while disambiguating
- * weak-form function words and homographs (e.g. TO, FOR, READ, BEEN, ROUTE, OUR) so spoken audio
- * matches the displayed word and pair.
+ * weak-form function words, homographs, and Hindi-homograph misreadings so spoken audio matches
+ * natural English word pronunciation without changing the displayed word.
  */
 export function getSoundSyncSpokenText(word: string, level?: number): string {
   const normalized = word.trim().toLowerCase();
-  if (normalized === 'to') {
-    return '<phoneme alphabet="ipa" ph="tuː">to</phoneme>';
-  }
-  if (normalized === 'for') {
-    return '<phoneme alphabet="ipa" ph="fɔːr">for</phoneme>';
-  }
   if (normalized === 'read') {
     return level === 7
       ? '<phoneme alphabet="ipa" ph="ɹɛd">read</phoneme>'
       : '<phoneme alphabet="ipa" ph="ɹiːd">read</phoneme>';
   }
-  if (normalized === 'been') {
-    return '<phoneme alphabet="ipa" ph="biːn">been</phoneme>';
-  }
-  if (normalized === 'be') {
-    return '<phoneme alphabet="ipa" ph="biː">be</phoneme>';
-  }
-  if (normalized === 'route') {
-    return '<phoneme alphabet="ipa" ph="ɹuːt">route</phoneme>';
-  }
-  if (normalized === 'our') {
-    return '<phoneme alphabet="ipa" ph="aʊər">our</phoneme>';
+  const ipa = SOUND_SYNC_WORD_IPA_MAP[normalized];
+  if (ipa) {
+    return `<phoneme alphabet="ipa" ph="${ipa}">${normalized}</phoneme>`;
   }
   return normalized;
 }

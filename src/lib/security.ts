@@ -24,7 +24,6 @@ export function clearVoyageSessionStorage(): void {
     for (const key of SESSION_STORAGE_KEYS) {
       sessionStorage.removeItem(key);
     }
-    localStorage.removeItem('viewedBadgesCount');
     clearTTSAudioCache();
   } catch {
     // Ignore storage access errors in restricted browser contexts
@@ -67,6 +66,13 @@ export function normalizeGameId(gameId: string): string {
   return gameId;
 }
 
+export function getCanonicalRouteGameId(gameId: string): string {
+  if (gameId === 'phoneme-pop') return 'sound-pop';
+  if (gameId === 'position-pilot') return 'sound-pilot';
+  if (gameId === 'sound-synk') return 'sound-sync';
+  return gameId;
+}
+
 export function getGameIdAliases(gameId: string): string[] {
   const canonical = normalizeGameId(gameId);
   if (canonical === 'sound-pop') return ['sound-pop', 'phoneme-pop'];
@@ -83,6 +89,23 @@ export function hasLevelKey(keys: readonly string[], gameId: string, level: numb
 export function hasBadgeKey(badges: readonly string[], gameId: string): boolean {
   const aliases = getGameIdAliases(gameId);
   return aliases.some((alias) => badges.includes(`${alias}-master`));
+}
+
+export function hasCompletedAllLevelsForGame(
+  completedLevels: readonly string[],
+  gameId: string,
+  totalLevels: number = getMaxLevelForGame(gameId)
+): boolean {
+  if (!isValidGameId(gameId) || !Number.isInteger(totalLevels) || totalLevels < 1) {
+    return false;
+  }
+  const safeCompleted = Array.isArray(completedLevels) ? completedLevels : [];
+  for (let lvl = 1; lvl <= totalLevels; lvl++) {
+    if (!hasLevelKey(safeCompleted, gameId, lvl)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function getMaxLevelForGame(gameId: string): number {

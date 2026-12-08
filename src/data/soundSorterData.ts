@@ -20,7 +20,7 @@ export interface SorterLevel {
 export const SOUND_SORTER_IPA_MAP: Record<string, string> = {
   '/p/': 'pɑː',
   '/b/': 'bʌ',
-  '/t/': 'tʌ',
+  '/t/': 'tɑː',
   '/d/': 'dʌ',
   '/k/': 'kɑː',
   '/g/': 'ɡɑː',
@@ -67,7 +67,7 @@ export const SOUND_SORTER_IPA_MAP: Record<string, string> = {
 export const SOUND_SORTER_DISPLAY_CUE_MAP: Record<string, string> = {
   '/p/': 'Pa',
   '/b/': 'Buh',
-  '/t/': 'Tuh',
+  '/t/': 'Tah',
   '/d/': 'Duh',
   '/k/': 'Ka',
   '/g/': 'Gah',
@@ -261,7 +261,7 @@ export function formatSoundSorterPartForTTS(
     const ipa = SOUND_SORTER_IPA_MAP[trimmed];
     if (ipa) {
       const display = (SOUND_SORTER_DISPLAY_CUE_MAP[trimmed] || trimmed.replace(/\//g, '')).toLowerCase();
-      const inner = ['pa', 'ka', 'waa', 'aa', 'rah', 'gah', 'sha', 'ma', 'chaa', 'eeh', 'ae'].includes(display)
+      const inner = ['pa', 'ka', 'waa', 'aa', 'rah', 'gah', 'sha', 'ma', 'chaa', 'eeh', 'ae', 'tah'].includes(display)
         ? display
         : (ipa.replace(/[^a-zA-Z]/g, '') || 'sound');
       return `<phoneme alphabet="ipa" ph="${ipa}">${inner}</phoneme>`;

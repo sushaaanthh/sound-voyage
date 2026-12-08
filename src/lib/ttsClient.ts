@@ -1,7 +1,7 @@
 const PROXY_URL = import.meta.env.VITE_TTS_PROXY_URL;
 const AZURE_VOICE_ID = 'en-IN-NeerjaNeural';
 const AZURE_LOCALE = 'en-IN';
-export const TTS_CACHE_VERSION = 'v2';
+export const TTS_CACHE_VERSION = 'v3';
 const CACHE_STORAGE_PREFIX = 'sound-voyage-tts-';
 const CACHE_STORAGE_NAME = `${CACHE_STORAGE_PREFIX}${TTS_CACHE_VERSION}`;
 const MAX_AUDIO_CACHE_ENTRIES = 150;
