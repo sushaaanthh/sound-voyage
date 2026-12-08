@@ -168,25 +168,67 @@ export function formatSoundPopQuestionText(
  * Maps single-letter, multi-letter, cluster, and vowel sounds to <sub alias="...">
  * or <phoneme alphabet="ipa" ...> so Azure TTS speaks the sound rather than the alphabet letter name.
  */
+/**
+ * Exact IPA phoneme mappings for Azure Neural TTS (<phoneme alphabet="ipa" ph="...">)
+ * for standardized pronunciation cues so en-IN-NeerjaNeural speaks each cue accurately
+ * (e.g. "ka", "waa", "aa", "pa", "rah", "gah", "sha", "ma", "chaa", "eeh", "ae")
+ * rather than misreading respelled text (like "rah" -> "reh" or "gah" -> "guh")
+ * or speaking bare unvoiced consonants.
+ */
+export const SOUND_PILOT_IPA_CUE_MAP: Record<string, string> = {
+  ka: 'kɑː',
+  waa: 'wɑː',
+  aa: 'ɑː',
+  pa: 'pɑː',
+  rah: 'ɹɑː',
+  gah: 'ɡɑː',
+  sha: 'ʃɑː',
+  ma: 'mɑː',
+  chaa: 'tʃɑː',
+  eeh: 'iː',
+  ae: 'æ',
+  tha: 'θɑː',
+  fa: 'fɑː',
+  la: 'lɑː',
+  na: 'nɑː',
+  sa: 'sɑː',
+  za: 'zɑː',
+  va: 'vɑː',
+  ay: 'eɪ',
+  eh: 'ɛ',
+  ih: 'ɪ',
+  aww: 'ɒ',
+  oh: 'oʊ',
+  uhh: 'ʌ',
+  oo: 'uː',
+  eye: 'aɪ',
+};
+
+/**
+ * Returns SSML pronunciation representation for a phoneme or pronunciation cue.
+ * Uses <phoneme alphabet="ipa" ph="..."> wherever Azure en-IN-NeerjaNeural needs explicit
+ * phonetic guidance so spoken audio matches the displayed cue accurately.
+ */
 export function getSpokenPhonemeSSML(phoneme: string, word?: string): string {
   const key = normalizeSoundKey(phoneme);
+  const clean = key.replace(/^(hard|short|soft|long)\s+/, '');
+
   if (word) {
     const wordOverride = SOUND_POP_WORD_CUE_OVERRIDES[word.trim().toLowerCase()]?.[key];
     if (wordOverride) {
       const lowerOverride = wordOverride.toLowerCase();
-      if (lowerOverride === 'ae') {
-        return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+      const overrideIpa = SOUND_PILOT_IPA_CUE_MAP[lowerOverride];
+      if (overrideIpa) {
+        return `<phoneme alphabet="ipa" ph="${overrideIpa}">${lowerOverride}</phoneme>`;
       }
-      if (lowerOverride === 'aa') {
-        return '<sub alias="aa">a</sub>';
-      }
-      return `<sub alias="${lowerOverride}">${key.replace(/^(hard|short|soft|long)\s+/, '')}</sub>`;
+      return `<sub alias="${lowerOverride}">${clean}</sub>`;
     }
   }
 
-  const clean = key.replace(/^(hard|short|soft|long)\s+/, '');
-  if (clean === 'ae') {
-    return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+  const cue = (MULTI_OR_VOWEL_PHONEMES[clean] || clean).toLowerCase();
+  const ipa = SOUND_PILOT_IPA_CUE_MAP[cue];
+  if (ipa) {
+    return `<phoneme alphabet="ipa" ph="${ipa}">${cue}</phoneme>`;
   }
   if (MULTI_OR_VOWEL_PHONEMES[clean]) {
     return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${clean}</sub>`;
@@ -260,14 +302,23 @@ export async function playAzureAudio(
  */
 export const SOUND_PILOT_CUE_MAP: Record<string, string> = {
   b: 'Buh',
+  c: 'Ka',
+  k: 'Ka',
   d: 'Duh',
   f: 'Fa',
+  g: 'Gah',
+  'hard g': 'Gah',
+  h: 'Huh',
+  j: 'Juh',
   l: 'La',
   m: 'Ma',
   n: 'Na',
   p: 'Pa',
   r: 'Rah',
   s: 'Sa',
+  t: 'Tuh',
+  w: 'Waa',
+  z: 'Za',
   sh: 'Sha',
   th: 'Tha',
   ch: 'Chaa',
@@ -392,42 +443,14 @@ export function formatSoundPilotSpokenQuestion(spokenPronunciationCue: string, _
 }
 
 /**
- * Exact IPA phoneme mappings for Azure Neural TTS (<phoneme alphabet="ipa" ph="...">)
- * for fricatives, affricates, continuants, and vowels in Sound Pilot so en-IN-NeerjaNeural
- * never mispronounces respelled cues like "sha" or "ae".
- * Stops (/d/, /b/, /p/, /r/, /k/, /g/) retain their established readable cues ("duh", "buh", "pa", "rah", "ka", "gah").
- */
-export const SOUND_PILOT_IPA_CUE_MAP: Record<string, string> = {
-  sha: 'ʃ',
-  chaa: 'tʃ',
-  tha: 'θ',
-  fa: 'f',
-  la: 'l',
-  ma: 'm',
-  na: 'n',
-  sa: 's',
-  aa: 'ɑː',
-  ae: 'æ',
-  ay: 'eɪ',
-  eh: 'ɛ',
-  eeh: 'iː',
-  ih: 'ɪ',
-  aww: 'ɒ',
-  oh: 'oʊ',
-  uhh: 'ʌ',
-  oo: 'uː',
-  eye: 'aɪ',
-};
-
-/**
  * Formats Sound Pilot question audio as Azure SSML with <phoneme alphabet="ipa" ph="...">
- * for digraphs/fricatives/affricates/vowels, and readable cues for stops.
+ * and brief 120ms pauses around the cue so en-IN-NeerjaNeural articulates each sound cleanly.
  */
 export function formatSoundPilotTTSSSML(spokenPronunciationCue: string): string {
   const cue = spokenPronunciationCue.trim().toLowerCase();
   const ipa = SOUND_PILOT_IPA_CUE_MAP[cue];
   if (ipa) {
-    return `Where do you hear the <phoneme alphabet="ipa" ph="${ipa}">${cue}</phoneme> sound?`;
+    return `Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="${ipa}">${cue}</phoneme><break time="120ms"/> sound?`;
   }
   return `Where do you hear the ${cue} sound?`;
 }

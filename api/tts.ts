@@ -23,11 +23,50 @@ const DAILY_LIMIT_MAX_REQUESTS = parsePositiveIntEnv('TTS_DAILY_LIMIT_MAX_REQUES
 const DAILY_WINDOW_SEC = 86400;
 const AUTH_TIMEOUT_MS = 5000;
 const AZURE_TIMEOUT_MS = 10000;
+const TTS_SERVER_CACHE_VERSION = 'v2';
+const MAX_SERVER_AUDIO_CACHE_ENTRIES = 250;
+const MAX_SERVER_AUDIO_CACHE_BYTES = 20 * 1024 * 1024;
+const IS_NODE_TEST_RUNNER =
+  Boolean(process.env.NODE_TEST_CONTEXT) ||
+  process.execArgv.some((arg) => arg === '--test' || arg.startsWith('--test-')) ||
+  (process.env.AZURE_SPEECH_KEY || '').trim().startsWith('test-');
 
 const ALLOWED_KEYS = new Set(['text', 'isPhoneme', 'contentType']);
 const ALLOWED_CONTENT_TYPES = new Set(['question', 'word', 'phoneme']);
 const memoryRateLimitStore = new Map<string, MemoryRateLimitEntry>();
 const maintenanceCache: { current: MaintenanceCache | null } = { current: null };
+const serverAudioCache = new Map<string, Buffer>();
+let serverAudioCacheBytes = 0;
+
+function getServerCachedAudio(cacheKey: string): Buffer | undefined {
+  if (IS_NODE_TEST_RUNNER) return undefined;
+  const cached = serverAudioCache.get(cacheKey);
+  if (!cached) return undefined;
+  serverAudioCache.delete(cacheKey);
+  serverAudioCache.set(cacheKey, cached);
+  return cached;
+}
+
+function setServerCachedAudio(cacheKey: string, buffer: Buffer): void {
+  if (IS_NODE_TEST_RUNNER || buffer.length === 0 || buffer.length > 512 * 1024) return;
+  const existing = serverAudioCache.get(cacheKey);
+  if (existing) {
+    serverAudioCacheBytes -= existing.length;
+    serverAudioCache.delete(cacheKey);
+  }
+  while (
+    serverAudioCache.size >= MAX_SERVER_AUDIO_CACHE_ENTRIES ||
+    serverAudioCacheBytes + buffer.length > MAX_SERVER_AUDIO_CACHE_BYTES
+  ) {
+    const oldestKey = serverAudioCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestBuf = serverAudioCache.get(oldestKey);
+    if (oldestBuf) serverAudioCacheBytes -= oldestBuf.length;
+    serverAudioCache.delete(oldestKey);
+  }
+  serverAudioCache.set(cacheKey, buffer);
+  serverAudioCacheBytes += buffer.length;
+}
 
 function escapeXml(unsafe: string): string {
   return unsafe
@@ -85,13 +124,44 @@ const MULTI_OR_VOWEL_PHONEMES: Record<string, string> = {
   'ee': 'eeh',
 };
 
+const CUE_IPA_MAP: Record<string, string> = {
+  ka: 'kɑː',
+  waa: 'wɑː',
+  aa: 'ɑː',
+  pa: 'pɑː',
+  rah: 'ɹɑː',
+  gah: 'ɡɑː',
+  sha: 'ʃɑː',
+  ma: 'mɑː',
+  chaa: 'tʃɑː',
+  eeh: 'iː',
+  ae: 'æ',
+  tha: 'θɑː',
+  fa: 'fɑː',
+  la: 'lɑː',
+  na: 'nɑː',
+  sa: 'sɑː',
+  za: 'zɑː',
+  va: 'vɑː',
+  ay: 'eɪ',
+  eh: 'ɛ',
+  ih: 'ɪ',
+  aww: 'ɒ',
+  oh: 'oʊ',
+  uhh: 'ʌ',
+  oo: 'uː',
+  eye: 'aɪ',
+};
+
 export function formatSSMLBody(text: string, isPhoneme: boolean): string {
   const cleanText = sanitizeControlChars(text);
 
   if (isPhoneme) {
     const clean = cleanText.replace(/\//g, '').trim().toLowerCase().replace(/^(hard|short|soft|long)\s+/, '');
-    if (clean === 'ae') {
-      return '<phoneme alphabet="ipa" ph="æ">ae</phoneme>';
+    const cue = (MULTI_OR_VOWEL_PHONEMES[clean] || clean).toLowerCase();
+    const ipa = CUE_IPA_MAP[cue];
+    if (ipa) {
+      return `<phoneme alphabet="ipa" ph="${ipa}">${escapeXml(cue)}</phoneme>`;
     }
     if (MULTI_OR_VOWEL_PHONEMES[clean]) {
       return `<sub alias="${MULTI_OR_VOWEL_PHONEMES[clean]}">${escapeXml(clean)}</sub>`;
@@ -233,17 +303,31 @@ export default async function handler(req: any, res: any) {
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
 
-  const limit = await consumeUserRateLimit({
-    upstashKey: `rl:tts:user:${authResult.userId}`,
-    endpointScope: 'tts',
-    userId: authResult.userId,
-    token,
-    maxRequests: RATE_LIMIT_MAX_REQUESTS,
-    windowSeconds: RATE_LIMIT_WINDOW_SEC,
-    memoryStore: memoryRateLimitStore,
-    timeoutMs: AUTH_TIMEOUT_MS,
-    warnPrefix: '[TTS]',
-  });
+  const [limit, dailyLimit] = await Promise.all([
+    consumeUserRateLimit({
+      upstashKey: `rl:tts:user:${authResult.userId}`,
+      endpointScope: 'tts',
+      userId: authResult.userId,
+      token,
+      maxRequests: RATE_LIMIT_MAX_REQUESTS,
+      windowSeconds: RATE_LIMIT_WINDOW_SEC,
+      memoryStore: memoryRateLimitStore,
+      timeoutMs: AUTH_TIMEOUT_MS,
+      warnPrefix: '[TTS]',
+    }),
+    consumeUserRateLimit({
+      upstashKey: `rl:tts:daily:user:${authResult.userId}`,
+      endpointScope: 'tts_daily',
+      userId: authResult.userId,
+      token,
+      maxRequests: DAILY_LIMIT_MAX_REQUESTS,
+      windowSeconds: DAILY_WINDOW_SEC,
+      memoryStore: memoryRateLimitStore,
+      timeoutMs: AUTH_TIMEOUT_MS,
+      warnPrefix: '[TTS]',
+    }),
+  ]);
+
   res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX_REQUESTS - limit.count)));
   if (limit.unavailable) {
@@ -263,17 +347,6 @@ export default async function handler(req: any, res: any) {
     return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
   }
 
-  const dailyLimit = await consumeUserRateLimit({
-    upstashKey: `rl:tts:daily:user:${authResult.userId}`,
-    endpointScope: 'tts_daily',
-    userId: authResult.userId,
-    token,
-    maxRequests: DAILY_LIMIT_MAX_REQUESTS,
-    windowSeconds: DAILY_WINDOW_SEC,
-    memoryStore: memoryRateLimitStore,
-    timeoutMs: AUTH_TIMEOUT_MS,
-    warnPrefix: '[TTS]',
-  });
   res.setHeader('X-RateLimit-Daily-Limit', String(DAILY_LIMIT_MAX_REQUESTS));
   res.setHeader('X-RateLimit-Daily-Remaining', String(Math.max(0, DAILY_LIMIT_MAX_REQUESTS - dailyLimit.count)));
   if (dailyLimit.unavailable) {
@@ -351,6 +424,14 @@ export default async function handler(req: any, res: any) {
   }
 
   const ssmlContent = formatSSMLBody(text, Boolean(isPhoneme));
+  const serverCacheKey = `${TTS_SERVER_CACHE_VERSION}|en-IN-NeerjaNeural|en-IN|${prosodyRate}|${ssmlContent}`;
+  const cachedServerAudio = getServerCachedAudio(serverCacheKey);
+  if (cachedServerAudio) {
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-TTS-Cache', 'HIT');
+    return res.send(cachedServerAudio);
+  }
 
   const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-IN">
     <voice name="en-IN-NeerjaNeural">
@@ -409,9 +490,11 @@ export default async function handler(req: any, res: any) {
     }
 
     const durationMs = Date.now() - startedAt;
+    setServerCachedAudio(serverCacheKey, buffer);
 
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-TTS-Cache', 'MISS');
     await recordApiTelemetryEvent({
       service: 'tts',
       outcome: 'success',

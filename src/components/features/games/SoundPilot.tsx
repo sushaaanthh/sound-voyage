@@ -15,6 +15,7 @@ import {
   getSoundPilotSpokenWord,
   type AudioContentType,
 } from '@/utils/audioUtils';
+import { preloadTTSItems, stopCurrentTTSPlayback, type TTSPreloadItem } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { toast } from 'sonner';
 
@@ -54,6 +55,50 @@ export default function SoundPilot() {
   const [showQuitModal, setShowQuitModal] = useState(false);
   // Timer Ref to track absolute elapsed time precisely
   const startTimeRef = useRef<number>(Date.now());
+  const playbackTokenRef = useRef<number>(0);
+
+  // Stop any lingering audio on unmount
+  useEffect(() => {
+    return () => {
+      stopCurrentTTSPlayback();
+    };
+  }, []);
+
+  // Preload current question audio immediately, then look ahead to next question
+  useEffect(() => {
+    if (questions.length === 0) return;
+    const currentQ = questions[currentQuestionIndex];
+    if (!currentQ) return;
+
+    const controller = new AbortController();
+    const buildItems = (q: SoundPilotQuestion): TTSPreloadItem[] => [
+      {
+        text: q.spokenTTSSSML || formatSoundPilotTTSSSML(q.spokenPronunciationCue),
+        isPhoneme: false,
+        contentType: 'question',
+      },
+      {
+        text: getSoundPilotSpokenWord(q.word),
+        isPhoneme: false,
+        contentType: 'word',
+      },
+    ];
+
+    const primary = buildItems(currentQ);
+    const nextQ = questions[currentQuestionIndex + 1];
+    const background = nextQ ? buildItems(nextQ) : [];
+
+    void (async () => {
+      await preloadTTSItems(primary, { concurrency: 2, decode: true, signal: controller.signal });
+      if (!controller.signal.aborted && background.length > 0) {
+        await preloadTTSItems(background, { concurrency: 2, decode: true, signal: controller.signal });
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [questions, currentQuestionIndex]);
 
   // Input lock checking helper
   const isLocked = selectedAnswer !== null || isTransitioning || isPlaying;
@@ -112,14 +157,19 @@ export default function SoundPilot() {
   }, []);
 
   const playIndianAudio = async (text: string, contentType?: AudioContentType) => {
+    const token = ++playbackTokenRef.current;
     setIsPlaying(true);
     try {
       await playAzureAudio(text, false, contentType, { disableBrowserFallback: true });
     } catch (err) {
-      console.error('[SoundPilot] Azure audio playback failed:', err);
-      toast.error('Audio playback failed. Please try again.');
+      if (playbackTokenRef.current === token) {
+        console.error('[SoundPilot] Azure audio playback failed:', err);
+        toast.error('Audio playback failed. Please try again.');
+      }
     } finally {
-      setIsPlaying(false);
+      if (playbackTokenRef.current === token) {
+        setIsPlaying(false);
+      }
     }
   };
 

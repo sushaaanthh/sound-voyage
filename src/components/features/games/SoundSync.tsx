@@ -8,6 +8,7 @@ import { useGameSession } from '@/context/GameSessionContext';
 import { soundSyncData, getSoundSyncSpokenText } from '@/data/soundSyncData';
 import { getOptionIcon } from '@/components/features/OptionIconMapper';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
+import { preloadTTSItems, stopCurrentTTSPlayback, type TTSPreloadItem } from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { toast } from 'sonner';
 
@@ -124,6 +125,7 @@ export default function SoundSync() {
 
   // Timer Ref
   const startTimeRef = useRef<number>(Date.now());
+  const preloadAbortRef = useRef<AbortController | null>(null);
 
   // Fisher-Yates Shuffle
   const shuffle = <T,>(arr: T[]): T[] => {
@@ -180,6 +182,30 @@ export default function SoundSync() {
 
     setCards(shuffle(newCards));
 
+    // Preload welcome instruction and active board card words concurrently for instant flips
+    preloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    preloadAbortRef.current = controller;
+
+    const instructionItem: TTSPreloadItem = {
+      text: levelConfig.instruction,
+      isPhoneme: false,
+      contentType: 'question',
+    };
+    const uniqueWords = Array.from(new Set(newCards.map((c) => c.word)));
+    const wordItems: TTSPreloadItem[] = uniqueWords.map((w) => ({
+      text: getSoundSyncSpokenText(w, levelNum),
+      isPhoneme: false,
+      contentType: 'word',
+    }));
+
+    void (async () => {
+      await preloadTTSItems([instructionItem], { concurrency: 1, decode: true, signal: controller.signal });
+      if (!controller.signal.aborted) {
+        await preloadTTSItems(wordItems, { concurrency: 4, decode: true, signal: controller.signal });
+      }
+    })();
+
     // Play welcome instruction
     speakText(levelConfig.instruction, 'question');
   };
@@ -198,9 +224,11 @@ export default function SoundSync() {
     return () => clearInterval(timer);
   }, []);
 
-  // Cleanup synthesis on unmount
+  // Cleanup synthesis and preloads on unmount
   useEffect(() => {
     return () => {
+      preloadAbortRef.current?.abort();
+      stopCurrentTTSPlayback();
     };
   }, []);
 

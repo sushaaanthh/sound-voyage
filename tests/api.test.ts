@@ -164,6 +164,19 @@ test('API endpoints enforce CORS, auth, validation, SSML safety, rate limits, an
     assert.equal(evil.includes('<audio'), false);
     assert.equal(evil.includes('</speak>'), false);
     assert.equal(evil.includes('<script>'), false);
+
+    // Standardized 11 cues in phoneme mode produce accurate IPA SSML
+    assert.equal(formatSSMLBody('/k/', true), '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>');
+    assert.equal(formatSSMLBody('/w/', true), '<phoneme alphabet="ipa" ph="wɑː">waa</phoneme>');
+    assert.equal(formatSSMLBody('/a/', true), '<phoneme alphabet="ipa" ph="ɑː">aa</phoneme>');
+    assert.equal(formatSSMLBody('/p/', true), '<phoneme alphabet="ipa" ph="pɑː">pa</phoneme>');
+    assert.equal(formatSSMLBody('/r/', true), '<phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme>');
+    assert.equal(formatSSMLBody('/g/', true), '<phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme>');
+    assert.equal(formatSSMLBody('/sh/', true), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
+    assert.equal(formatSSMLBody('/m/', true), '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>');
+    assert.equal(formatSSMLBody('/ch/', true), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
+    assert.equal(formatSSMLBody('/ee/', true), '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>');
+    assert.equal(formatSSMLBody('/ae/', true), '<phoneme alphabet="ipa" ph="æ">ae</phoneme>');
   });
 
   await t.test('TTS and Gemini reject untrusted CORS and invalid/missing auth tokens', async () => {

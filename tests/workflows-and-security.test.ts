@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchTTSAudio, playTTSAudio, preloadTTSAudio, clearTTSAudioCache } from '@/lib/ttsClient';
+import {
+  buildTTSCacheKey,
+  clearTTSAudioCache,
+  clearTTSLatencyMetrics,
+  fetchTTSAudio,
+  getTTSLatencyMetrics,
+  playTTSAudio,
+  preloadTTSAudio,
+  preloadTTSItems,
+  stopCurrentTTSPlayback,
+} from '@/lib/ttsClient';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { supabase } from '@/lib/supabase';
 
@@ -220,6 +230,114 @@ test('playTTSAudio awaits completion, handles repeated playback, and falls back 
     /Azure TTS audio generation failed/
   );
   assert.equal(spokenFallbackTexts.length, 0);
+});
+
+test('ttsClient preloads via AudioBuffer, instruments latency (<500ms on cache hit), and invalidates keys on SSML changes', async (t) => {
+  clearTTSAudioCache();
+  clearTTSLatencyMetrics();
+  const origWindow = (globalThis as any).window;
+  const origFetch = globalThis.fetch;
+  const origGetSession = supabase.auth.getSession;
+
+  let networkCalls = 0;
+  let activeStops = 0;
+
+  supabase.auth.getSession = (async () => ({
+    data: { session: { access_token: 'mock-jwt' } as any },
+    error: null,
+  })) as any;
+
+  class MockAudioContext {
+    state = 'running';
+    destination = {};
+    async resume() {
+      this.state = 'running';
+    }
+    async decodeAudioData(_buf: ArrayBuffer) {
+      return { duration: 0.4 } as unknown as AudioBuffer;
+    }
+    createBufferSource() {
+      const node: any = {
+        buffer: null,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start() {
+          setTimeout(() => node.onended?.(), 5);
+        },
+        stop() {
+          activeStops += 1;
+          node.onended?.();
+        },
+      };
+      return node;
+    }
+  }
+
+  (globalThis as any).window = {
+    AudioContext: MockAudioContext,
+  };
+
+  globalThis.fetch = (async () => {
+    networkCalls += 1;
+    await new Promise((r) => setTimeout(r, 20));
+    return new Response(new Blob([Uint8Array.from([1, 2, 3, 4])], { type: 'audio/mpeg' }), {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  }) as typeof fetch;
+
+  t.after(() => {
+    stopCurrentTTSPlayback();
+    (globalThis as any).window = origWindow;
+    globalThis.fetch = origFetch;
+    supabase.auth.getSession = origGetSession;
+    clearTTSAudioCache();
+    clearTTSLatencyMetrics();
+  });
+
+  // Pronunciation SSML changes always generate distinct cache keys
+  const oldKey = buildTTSCacheKey('Where do you hear the <phoneme alphabet="ipa" ph="ʃ">sha</phoneme> sound?', false, 'question');
+  const newKey = buildTTSCacheKey('Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme><break time="120ms"/> sound?', false, 'question');
+  assert.notEqual(oldKey, newKey);
+
+  // Preload question + word concurrently
+  const ssml = 'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme><break time="120ms"/> sound?';
+  await preloadTTSItems(
+    [
+      { text: ssml, isPhoneme: false, contentType: 'question' },
+      { text: 'shy', isPhoneme: false, contentType: 'word' },
+      { text: 'shy', isPhoneme: false, contentType: 'word' },
+    ],
+    { concurrency: 4, decode: true }
+  );
+  assert.equal(networkCalls, 2);
+
+  // Preloaded buffer playback makes 0 network calls and starts in well under 500ms
+  await playTTSAudio(ssml, false, 'question');
+  await playTTSAudio('shy', false, 'word');
+  assert.equal(networkCalls, 2);
+
+  const metrics = getTTSLatencyMetrics();
+  assert.equal(metrics.length, 2);
+  assert.equal(metrics[0].cacheStatus, 'buffer-hit');
+  assert.equal(metrics[0].ttsGenerationMs, 0);
+  assert.ok(metrics[0].clickToPlaybackMs < 500);
+  assert.equal(metrics[1].cacheStatus, 'buffer-hit');
+  assert.ok(metrics[1].clickToPlaybackMs < 500);
+
+  // Rapid repeated clicks stop prior playback cleanly without overlapping
+  await Promise.all([
+    playTTSAudio(ssml, false, 'question'),
+    playTTSAudio('shy', false, 'word'),
+  ]);
+  assert.ok(activeStops >= 1);
+
+  // Aborted preload skips remaining work
+  const controller = new AbortController();
+  controller.abort();
+  await preloadTTSItems([{ text: 'unfetched-word', contentType: 'word' }], { signal: controller.signal });
+  assert.equal(networkCalls, 2);
 });
 
 test('submitGameSession enforces ownership, level gates, bounds, and sound-sync/synk dual-key progression', async (t) => {

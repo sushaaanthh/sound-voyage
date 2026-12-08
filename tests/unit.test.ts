@@ -126,26 +126,26 @@ test('isSafeAvatarUrl blocks XSS and insecure schemes while allowing HTTPS and l
 
 test('audioUtils maps Sound Pop phonemes to standardized spoken SSML cues without letter names', () => {
   assert.equal(getSpokenPhonemeSSML('/b/'), '<sub alias="buh">b</sub>');
-  assert.equal(getSpokenPhonemeSSML('/k/'), '<sub alias="ka">k</sub>');
-  assert.equal(getSpokenPhonemeSSML('/m/'), '<sub alias="ma">m</sub>');
-  assert.equal(getSpokenPhonemeSSML('/p/'), '<sub alias="pa">p</sub>');
-  assert.equal(getSpokenPhonemeSSML('/r/'), '<sub alias="rah">r</sub>');
-  assert.equal(getSpokenPhonemeSSML('/w/'), '<sub alias="waa">w</sub>');
-  assert.equal(getSpokenPhonemeSSML('/g/'), '<sub alias="gah">g</sub>');
-  assert.equal(getSpokenPhonemeSSML('/s/'), '<sub alias="sa">s</sub>');
-  assert.equal(getSpokenPhonemeSSML('/f/'), '<sub alias="fa">f</sub>');
-  assert.equal(getSpokenPhonemeSSML('/sh/'), '<sub alias="sha">sh</sub>');
-  assert.equal(getSpokenPhonemeSSML('/ch/'), '<sub alias="chaa">ch</sub>');
-  assert.equal(getSpokenPhonemeSSML('/ee/'), '<sub alias="eeh">ee</sub>');
-  assert.equal(getSpokenPhonemeSSML('/a/', 'ant'), '<sub alias="aa">a</sub>');
+  assert.equal(getSpokenPhonemeSSML('/k/'), '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/m/'), '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/p/'), '<phoneme alphabet="ipa" ph="pɑː">pa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/r/'), '<phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/w/'), '<phoneme alphabet="ipa" ph="wɑː">waa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/g/'), '<phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/s/'), '<phoneme alphabet="ipa" ph="sɑː">sa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/f/'), '<phoneme alphabet="ipa" ph="fɑː">fa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/sh/'), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/ch/'), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/ee/'), '<phoneme alphabet="ipa" ph="iː">eeh</phoneme>');
+  assert.equal(getSpokenPhonemeSSML('/a/', 'ant'), '<phoneme alphabet="ipa" ph="ɑː">aa</phoneme>');
   assert.equal(getSpokenPhonemeSSML('/a/', 'aspect'), '<phoneme alphabet="ipa" ph="æ">ae</phoneme>');
   assert.equal(
     formatQuestionForTTS(1, { targetSound: '/sh/' }, '/sh/'),
-    'Does the word contain the <break time="200ms"/><sub alias="sha">sh</sub><break time="200ms"/> sound?'
+    'Does the word contain the <break time="200ms"/><phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme><break time="200ms"/> sound?'
   );
   assert.equal(
     formatQuestionForTTS(3, { targetSound: '/k/' }, '/k/'),
-    'Select the picture with the <break time="200ms"/><sub alias="ka">k</sub><break time="200ms"/> sound.'
+    'Select the picture with the <break time="200ms"/><phoneme alphabet="ipa" ph="kɑː">ka</phoneme><break time="200ms"/> sound.'
   );
   assert.equal(getPronunciationCue('/b/'), 'Buh');
   assert.equal(getPronunciationCue('/c/'), 'Ka');
@@ -304,19 +304,47 @@ test('Sound Pilot maps target sounds to standardized, context-dependent pronunci
   );
   assert.equal(
     formatSoundPilotTTSSSML('Sha'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="ʃ">sha</phoneme> sound?'
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme><break time="120ms"/> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Chaa'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="tʃ">chaa</phoneme> sound?'
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Ma'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="mɑː">ma</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Rah'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="ɹɑː">rah</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Gah'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="ɡɑː">gah</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Waa'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="wɑː">waa</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Ka'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="kɑː">ka</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Pa'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="pɑː">pa</phoneme><break time="120ms"/> sound?'
+  );
+  assert.equal(
+    formatSoundPilotTTSSSML('Eeh'),
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="iː">eeh</phoneme><break time="120ms"/> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Ae'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="æ">ae</phoneme> sound?'
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="æ">ae</phoneme><break time="120ms"/> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Aa'),
-    'Where do you hear the <phoneme alphabet="ipa" ph="ɑː">aa</phoneme> sound?'
+    'Where do you hear the <break time="120ms"/><phoneme alphabet="ipa" ph="ɑː">aa</phoneme><break time="120ms"/> sound?'
   );
   assert.equal(
     formatSoundPilotTTSSSML('Duh'),
@@ -349,10 +377,10 @@ test('Sound Pilot dataset preserves all 10 levels, 266 questions, word lists, an
       assert.equal(q.spokenQuestionText, `Where do you hear the ${q.spokenPronunciationCue.toLowerCase()} sound?`);
       assert.ok(q.spokenTTSSSML && q.spokenTTSSSML.length > 0);
       if (q.targetSound === 'sh') {
-        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="ʃ">sha</phoneme>'));
+        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>'));
       }
       if (q.targetSound === 'ch') {
-        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="tʃ">chaa</phoneme>'));
+        assert.ok(q.spokenTTSSSML.includes('<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>'));
       }
       // Cache compatibility: ensure new spoken text differs from legacy raw-phoneme prompt
       assert.notEqual(
@@ -460,7 +488,7 @@ test('Sound Trail dataset uses real English words, valid phoneme counts, and con
   }
 });
 
-test('Sound Sorter dataset preserves all 10 levels, 194 words, readable cues, distinct distractors, and syllable breakdowns', () => {
+test('Sound Sorter dataset preserves all 10 levels, readable cues, distinct distractors, and clear basic words', () => {
   assert.equal(soundSorterLevelData.length, 10);
   assert.deepEqual(
     soundSorterLevelData.map((l) => l.level),
@@ -468,12 +496,13 @@ test('Sound Sorter dataset preserves all 10 levels, 194 words, readable cues, di
   );
 
   const totalWords = soundSorterLevelData.reduce((sum, l) => sum + l.words.length, 0);
-  assert.equal(totalWords, 194);
+  assert.equal(totalWords, 196);
 
   const allParts = Array.from(new Set(soundSorterLevelData.flatMap((l) => l.words.flatMap((w) => w.parts))));
 
   // Levels 1-6: IPA phonemes internally for TTS, readable cues without slashes in UI
   for (const lvl of soundSorterLevelData.slice(0, 6)) {
+    assert.equal(lvl.description.toLowerCase().includes('digraph'), false);
     for (const item of lvl.words) {
       assert.equal(item.type, 'phonemes');
       assert.equal(item.parts.length, item.soundsCount, `Mismatch for ${item.word} in Level ${lvl.level}`);
@@ -487,18 +516,22 @@ test('Sound Sorter dataset preserves all 10 levels, 194 words, readable cues, di
         assert.equal(ssml.includes('tuh'), false);
         assert.equal(ssml.includes('puh'), false);
         assert.equal(ssml.includes('kuh'), false);
+        assert.equal(ssml.includes('wuh'), false);
+        assert.equal(ssml.includes('ruh'), false);
+        assert.equal(ssml.includes('guh'), false);
       }
       const distractor = pickDistinctSoundSorterDistractor(item, allParts);
       assert.ok(distractor && !item.parts.includes(distractor));
     }
   }
 
-  // Levels 7-10: Syllable breakdowns
+  // Levels 7-10: Clear multi-letter word-part breakdowns (no ambiguous single-letter vowel tiles)
   for (const lvl of soundSorterLevelData.slice(6)) {
     for (const item of lvl.words) {
       assert.equal(item.type, 'syllables');
       assert.equal(item.parts.length, item.soundsCount, `Mismatch for ${item.word} in Level ${lvl.level}`);
       for (const syl of item.parts) {
+        assert.ok(syl.length >= 2, `Expected unambiguous multi-letter part in ${item.word}, got "${syl}"`);
         const tts = formatSoundSorterPartForTTS(syl, 'syllables');
         assert.ok(tts.length > 0);
       }
@@ -517,39 +550,49 @@ test('Sound Sorter dataset preserves all 10 levels, 194 words, readable cues, di
   assert.equal(getSoundSorterDisplayCue('/m/', 'phonemes'), 'Ma');
   assert.equal(getSoundSorterDisplayCue('/tʃ/', 'phonemes'), 'Chaa');
   assert.equal(getSoundSorterDisplayCue('/iː/', 'phonemes'), 'Eeh');
+  assert.equal(getSoundSorterDisplayCue('/æ/', 'phonemes'), 'Ae');
+  assert.equal(getSoundSorterDisplayCue('/ɑː/', 'phonemes'), 'Aa');
+
+  assert.equal(formatSoundSorterPartForTTS('/k/', 'phonemes'), '<phoneme alphabet="ipa" ph="kɑː">ka</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/m/', 'phonemes'), '<phoneme alphabet="ipa" ph="mɑː">ma</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/ʃ/', 'phonemes'), '<phoneme alphabet="ipa" ph="ʃɑː">sha</phoneme>');
+  assert.equal(formatSoundSorterPartForTTS('/tʃ/', 'phonemes'), '<phoneme alphabet="ipa" ph="tʃɑː">chaa</phoneme>');
 
   const dot = soundSorterLevelData[1].words.find((w) => w.word === 'DOT');
   assert.deepEqual(dot?.parts, ['/d/', '/ɒ/', '/t/']);
   assert.equal(dot?.soundsCount, 3);
 
-  const gang = soundSorterLevelData[3].words.find((w) => w.word === 'GANG');
-  assert.deepEqual(gang?.parts, ['/ɡ/', '/æ/', '/ŋ/']);
-  assert.equal(gang?.soundsCount, 3);
+  const frog = soundSorterLevelData[3].words.find((w) => w.word === 'FROG');
+  assert.deepEqual(frog?.parts, ['/f/', '/r/', '/ɒ/', '/ɡ/']);
+  assert.equal(frog?.soundsCount, 4);
 
   const toss = soundSorterLevelData[5].words.find((w) => w.word === 'TOSS');
   assert.deepEqual(toss?.parts, ['/t/', '/ɒ/', '/s/']);
   assert.equal(toss?.soundsCount, 3);
 
-  const plastic = soundSorterLevelData[6].words.find((w) => w.word === 'plastic');
-  assert.deepEqual(plastic?.parts, ['plas', 'tic']);
+  const butter = soundSorterLevelData[6].words.find((w) => w.word === 'butter');
+  assert.deepEqual(butter?.parts, ['but', 'ter']);
 
-  const elevator = soundSorterLevelData[8].words.find((w) => w.word === 'elevator');
-  assert.deepEqual(elevator?.parts, ['el', 'e', 'va', 'tor']);
+  const butterfly = soundSorterLevelData[8].words.find((w) => w.word === 'butterfly');
+  assert.deepEqual(butterfly?.parts, ['but', 'ter', 'fly']);
 
-  const vocab = soundSorterLevelData[9].words.find((w) => w.word === 'vocabulary');
-  assert.deepEqual(vocab?.parts, ['vo', 'cab', 'u', 'lar', 'y']);
+  const watermelon = soundSorterLevelData[9].words.find((w) => w.word === 'watermelon');
+  assert.deepEqual(watermelon?.parts, ['wa', 'ter', 'mel', 'on']);
 });
 
-test('Sound Sync dataset preserves all 10 levels, complete-word spoken text, and valid homophone pairs', () => {
+test('Sound Sync dataset preserves all 10 levels, complete-word spoken text, and familiar pairs', () => {
   assert.equal(soundSyncData.length, 10);
   assert.deepEqual(
     soundSyncData.map((l) => l.mode),
     ['identical', 'identical', 'identical', 'vowel', 'vowel', 'vowel', 'homophone', 'homophone', 'homophone', 'homophone']
   );
+  const avoidedWords = new Set(['SINE', 'SMOCK', 'PIKE', 'ROTE', 'VAIN', 'COARSE', 'BALE', 'WOK', 'IMMEDIATE']);
   for (const lvl of soundSyncData) {
     assert.ok(lvl.wordPool.length >= lvl.pairCount, `Level ${lvl.level} pool smaller than pairCount`);
     for (const pair of lvl.wordPool) {
       assert.ok(pair.word1.trim().length > 0 && pair.word2.trim().length > 0);
+      assert.equal(avoidedWords.has(pair.word1.toUpperCase()), false);
+      assert.equal(avoidedWords.has(pair.word2.toUpperCase()), false);
       const spoken1 = getSoundSyncSpokenText(pair.word1, lvl.level);
       const spoken2 = getSoundSyncSpokenText(pair.word2, lvl.level);
       assert.ok(spoken1.length > 0 && spoken2.length > 0);
@@ -558,6 +601,7 @@ test('Sound Sync dataset preserves all 10 levels, complete-word spoken text, and
   assert.equal(getSoundSyncSpokenText('MAT', 1), 'mat');
   assert.equal(getSoundSyncSpokenText('TO', 7), '<phoneme alphabet="ipa" ph="tuː">to</phoneme>');
   assert.equal(getSoundSyncSpokenText('FOR', 7), '<phoneme alphabet="ipa" ph="fɔːr">for</phoneme>');
+  assert.equal(getSoundSyncSpokenText('BE', 8), '<phoneme alphabet="ipa" ph="biː">be</phoneme>');
   assert.equal(getSoundSyncSpokenText('READ', 7), '<phoneme alphabet="ipa" ph="ɹɛd">read</phoneme>');
   assert.equal(getSoundSyncSpokenText('READ', 9), '<phoneme alphabet="ipa" ph="ɹiːd">read</phoneme>');
   assert.equal(soundSyncData[6].wordPool.some((p) => p.word1 === 'MET' && p.word2 === 'MEET'), false);

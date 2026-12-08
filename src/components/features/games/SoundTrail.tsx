@@ -9,6 +9,7 @@ import { useGameSession } from '@/context/GameSessionContext';
 import { submitGameSession } from '@/utils/telemetryUtils';
 import { soundTrailData, SoundTrailLevel, SoundTrailChain } from '@/data/soundTrailData';
 import { playAzureAudio, type AudioContentType } from '@/utils/audioUtils';
+import { preloadTTSItems, stopCurrentTTSPlayback } from '@/lib/ttsClient';
 import { toast } from 'sonner';
 
 const playCorrectBell = () => {
@@ -257,6 +258,21 @@ export default function SoundTrail() {
     startNewRound(0);
   }, [levelStr, currentLevelConfig]);
 
+  // Preload active round words concurrently so node transitions play without network delay
+  useEffect(() => {
+    if (nodes.length === 0) return;
+    const controller = new AbortController();
+    const items = nodes.map((n) => ({
+      text: n.word.trim().toLowerCase(),
+      isPhoneme: false,
+      contentType: 'word',
+    }));
+    void preloadTTSItems(items, { concurrency: 4, decode: true, signal: controller.signal });
+    return () => {
+      controller.abort();
+    };
+  }, [nodes]);
+
   // Autoplay current step transition when active step index changes
   useEffect(() => {
     // Only play the sequence once when the step changes
@@ -274,6 +290,7 @@ export default function SoundTrail() {
   // Clean up audio on unmount
   useEffect(() => {
     return () => {
+      stopCurrentTTSPlayback();
       if (synthContextRef.current) {
         synthContextRef.current.close();
       }

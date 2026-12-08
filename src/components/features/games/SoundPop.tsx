@@ -11,9 +11,9 @@ import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useGameSession } from '@/context/GameSessionContext';
 import { soundPopData, PhonemeQuestion } from '@/data/soundPopData';
 import { getOptionIcon, getOptionIconComponent } from '@/components/features/OptionIconMapper';
-import { playAzureAudio, formatQuestionForTTS, formatSoundPopQuestionText, getPronunciationCue, type AudioContentType } from '@/utils/audioUtils';
+import { playAzureAudio, formatQuestionForTTS, formatSoundPopQuestionText, getSpokenPhonemeSSML, type AudioContentType } from '@/utils/audioUtils';
 import { submitGameSession } from '@/utils/telemetryUtils';
-import { useAudioCache } from '@/hooks/useAudioCache';
+import { preloadTTSItems, stopCurrentTTSPlayback, type TTSPreloadItem } from '@/lib/ttsClient';
 import { toast } from 'sonner';
 
 interface SoundPopProps {
@@ -49,21 +49,74 @@ export default function SoundPop({}: SoundPopProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   
   const currentQuestion = currentQuestions[currentQuestionIndex];
-  const wordContext =
-    currentQuestion?.word ||
-    (typeof currentQuestion?.correctAnswer === 'string' &&
-    !['yes', 'no'].includes(currentQuestion.correctAnswer.trim().toLowerCase())
-      ? currentQuestion.correctAnswer
-      : undefined);
-  const soundsToCache = [
-    currentQuestion?.word,
-    currentQuestion?.word1,
-    currentQuestion?.word2,
-    currentQuestion?.pronunciationCue || getPronunciationCue(currentQuestion?.targetSound || activeLevelConfig.targetSound, wordContext),
-    ...(currentQuestion?.options ? currentQuestion.options.map(o => typeof o === 'string' ? o : o.label) : [])
-  ].filter((s): s is string => Boolean(s));
+  const playbackTokenRef = useRef<number>(0);
 
-  const { audioCache, isReady: _isReady } = useAudioCache(soundsToCache);
+  const buildQuestionAudioItems = (q?: PhonemeQuestion): TTSPreloadItem[] => {
+    if (!q) return [];
+    const items: TTSPreloadItem[] = [];
+    const qWordContext =
+      q.word ||
+      (typeof q.correctAnswer === 'string' &&
+      !['yes', 'no'].includes(q.correctAnswer.trim().toLowerCase())
+        ? q.correctAnswer
+        : undefined);
+
+    const questionSsml = formatQuestionForTTS(levelNum, q, activeLevelConfig.targetSound);
+    if (questionSsml) {
+      items.push({ text: questionSsml, isPhoneme: false, contentType: 'question' });
+    }
+    if (q.word) {
+      items.push({ text: q.word, isPhoneme: false, contentType: 'word' });
+    }
+    if (q.word1) {
+      items.push({ text: q.word1, isPhoneme: false, contentType: 'word' });
+    }
+    if (q.word2) {
+      items.push({ text: q.word2, isPhoneme: false, contentType: 'word' });
+    }
+    if (mechanic !== 'binary-single') {
+      const target = q.targetSound || activeLevelConfig.targetSound || '';
+      const phonemeSsml = target ? getSpokenPhonemeSSML(target, qWordContext) : '';
+      if (phonemeSsml) {
+        items.push({ text: phonemeSsml, isPhoneme: false, contentType: 'phoneme' });
+      }
+    }
+    if (q.options) {
+      for (const opt of q.options) {
+        const label = typeof opt === 'string' ? opt : opt.label;
+        if (label) {
+          items.push({ text: label, isPhoneme: false, contentType: 'word' });
+        }
+      }
+    }
+    return items;
+  };
+
+  useEffect(() => {
+    return () => {
+      stopCurrentTTSPlayback();
+    };
+  }, []);
+
+  // Preload current question audio first, then preload next question in background
+  useEffect(() => {
+    if (!currentQuestion) return;
+    const controller = new AbortController();
+    const primary = buildQuestionAudioItems(currentQuestion);
+    const nextQuestion = currentQuestions[currentQuestionIndex + 1];
+    const background = buildQuestionAudioItems(nextQuestion);
+
+    void (async () => {
+      await preloadTTSItems(primary, { concurrency: 4, decode: true, signal: controller.signal });
+      if (!controller.signal.aborted && background.length > 0) {
+        await preloadTTSItems(background, { concurrency: 2, decode: true, signal: controller.signal });
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [currentQuestions, currentQuestionIndex, levelNum]);
   
   // Transition lock and clinical tracking states
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -144,37 +197,21 @@ export default function SoundPop({}: SoundPopProps) {
     return () => clearInterval(timer);
   }, []);
 
-  const playIndianAudio = (sound: string, _source: string = 'main', wordContext?: string, contentType?: AudioContentType) => {
-    // Stop any currently playing audio
-    if (isPlaying) {
-      setIsPlaying(false);
-    }
-
-    // For questions, check exact sound in audioCache; do not fall back to currentQuestion.word
-    const cachedAudio = audioCache[sound] || (contentType !== 'question' && wordContext ? audioCache[wordContext] : undefined);
-
-    if (cachedAudio) {
-      setIsPlaying(true);
-      cachedAudio.currentTime = 0;
-      cachedAudio.onended = () => setIsPlaying(false);
-      cachedAudio.onerror = () => setIsPlaying(false);
-      Promise.resolve(cachedAudio.play()).catch(() => {
-        playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
-          .catch((err) => {
-            console.error('[SoundPop] Azure audio playback failed:', err);
-            toast.error('Audio playback failed. Please try again.');
-          })
-          .finally(() => setIsPlaying(false));
-      });
-    } else {
-      setIsPlaying(true);
-      playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
-        .catch((err) => {
+  const playIndianAudio = (sound: string, _source: string = 'main', _wordContext?: string, contentType?: AudioContentType) => {
+    const token = ++playbackTokenRef.current;
+    setIsPlaying(true);
+    playAzureAudio(sound, false, contentType, { disableBrowserFallback: true })
+      .catch((err) => {
+        if (playbackTokenRef.current === token) {
           console.error('[SoundPop] Azure audio playback failed:', err);
           toast.error('Audio playback failed. Please try again.');
-        })
-        .finally(() => setIsPlaying(false));
-    }
+        }
+      })
+      .finally(() => {
+        if (playbackTokenRef.current === token) {
+          setIsPlaying(false);
+        }
+      });
   };
 
   const playQuestionAudio = () => {
